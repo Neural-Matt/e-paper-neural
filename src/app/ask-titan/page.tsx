@@ -1,186 +1,269 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { Bot, Send, Sparkles, Trash2, User } from "lucide-react";
-import { askTitanQuestions } from "@/data/demo-data";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowUp, ChevronDown, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ConfidenceBadge } from "@/components/ui/ConfidenceBadge";
-import { SourceCitation } from "@/components/ui/SourceCitation";
 import { useToast } from "@/components/ui/Toast";
-import { useDemoStore } from "@/state/demo-store";
-import { answerExecutiveQuestion } from "@/lib/local-qa";
 import { TitanAnswer } from "@/data/types";
+import { answerExecutiveQuestion } from "@/lib/local-qa";
+import { daysFromNow } from "@/lib/date";
+import { cn } from "@/lib/utils";
+import { useDemoStore } from "@/state/demo-store";
+import { useAi } from "@/state/use-ai";
 
-type Message = {
-  role: "user" | "assistant";
-  text: string;
-  answer?: TitanAnswer;
-};
+type Message = { role: "user"; text: string } | { role: "assistant"; text: string; answer: TitanAnswer; aiError?: string };
 
 export default function AskTitanPage() {
+  return (
+    <Suspense fallback={null}>
+      <AskTitan />
+    </Suspense>
+  );
+}
+
+function AskTitan() {
   const { pushToast } = useToast();
-  const { data, rankedSignals } = useDemoStore();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { data, rankedSignals, storyPack, settings, createAction, removeRecord } = useDemoStore();
+  const ai = useAi();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const askedFromUrl = useRef(false);
+
+  const suggestions = [
+    "What should I focus on first today?",
+    storyPack.leadStory ? `How do we fix "${storyPack.leadStory.title}"?` : "What are the top risks today?",
+    "What changed this week?",
+    "Which deals are past their close date?",
+    "Where are costs above budget?",
+    `What is ${data.users[1]?.name.split(" ")[0] ?? "the COO"} working on?`,
+    "What decisions are outstanding?",
+    "Which sources have stale data?",
+  ];
 
   async function ask(question: string) {
+    const q = question.trim();
+    if (!q || loading) return;
     setLoading(true);
-    const local = answerExecutiveQuestion(question, data, rankedSignals);
+    const history = messages.slice(-6).map((m) => ({ role: m.role, content: m.text }));
+    setMessages((prev) => [...prev, { role: "user", text: q }]);
+    const local = answerExecutiveQuestion(q, data, rankedSignals);
 
-    try {
-      const response = await fetch("/api/executive-explainer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
-      });
-
-      if (response.ok) {
-        const payload = (await response.json()) as { answer?: TitanAnswer };
-        const answer = payload.answer ?? local;
-        setMessages((prev) => [...prev, { role: "user", text: question }, { role: "assistant", text: answer.answer, answer }]);
-      } else {
-        setMessages((prev) => [...prev, { role: "user", text: question }, { role: "assistant", text: local.answer, answer: local }]);
+    let reply: Message = { role: "assistant", text: local.answer, answer: local };
+    if (ai.enabled) {
+      const result = await ai.ask(q, `${local.answer} ${local.factualSummary}`, history);
+      if (result.ok && result.answer) {
+        const answer: TitanAnswer = {
+          ...local,
+          answer: result.answer,
+          narrativeSource: "AI Narrative",
+          recommendedNextAction: result.nextAction || local.recommendedNextAction,
+          followUps: result.followUps.length ? result.followUps : local.followUps,
+        };
+        reply = { role: "assistant", text: answer.answer, answer };
+      } else if (!result.ok) {
+        reply = { ...reply, aiError: result.error };
       }
-    } catch {
-      setMessages((prev) => [...prev, { role: "user", text: question }, { role: "assistant", text: local.answer, answer: local }]);
-    } finally {
-      setLoading(false);
     }
+    setMessages((prev) => [...prev, reply]);
+    setLoading(false);
   }
+
+  // Questions sent from the command bar or a story arrive as ?q=
+  useEffect(() => {
+    const q = searchParams.get("q");
+    if (q && !askedFromUrl.current) {
+      askedFromUrl.current = true;
+      router.replace("/ask-titan", { scroll: false });
+      void ask(q);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, loading]);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!input.trim()) return;
-    ask(input.trim());
+    const q = input;
     setInput("");
+    void ask(q);
   }
 
+  const makeAction = (answer: TitanAnswer) => {
+    if (!answer.recommendedNextAction) return;
+    const a = createAction({
+      title: answer.recommendedNextAction,
+      owner: settings.userName,
+      department: "Executive Office",
+      dueDate: daysFromNow(3),
+      priority: "High",
+      story: "From Ask Titan",
+      status: "Open",
+      impact: answer.factualSummary,
+      comment: "",
+    });
+    pushToast("Added to your actions", { action: { label: "Undo", onClick: () => removeRecord("actions", a.id) } });
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="mx-auto flex max-w-4xl flex-col space-y-4">
       <PageHeader
         title="Ask Titan"
-        description="Enterprise AI assistant grounded in deterministic executive signal analysis."
+        description={ai.enabled ? `AI answers grounded in your live data · ${ai.label}` : "Instant answers from the local intelligence engine. Connect an AI model in Settings for richer answers."}
         actions={
-          <button
-            onClick={() => {
-              setMessages([]);
-              pushToast("Conversation cleared");
-            }}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
-          >
-            <Trash2 className="mr-1 inline h-4 w-4" /> Clear conversation
-          </button>
+          messages.length ? (
+            <button className="btn" onClick={() => setMessages([])}>
+              <Trash2 className="h-4 w-4" /> Clear
+            </button>
+          ) : null
         }
       />
 
-      <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-900">
-        <Sparkles className="h-3.5 w-3.5" /> Demo Intelligence Engine
-      </div>
+      <section className="card flex min-h-[65vh] flex-col">
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+          {messages.length === 0 ? (
+            <div className="py-6 text-center">
+              <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-soft)]">
+                <Sparkles className="h-6 w-6 text-[var(--accent)]" />
+              </span>
+              <h3 className="mt-3 text-lg font-semibold">What do you want to know?</h3>
+              <p className="mt-1 text-sm text-[var(--ink-3)]">Ask about risks, people, deals, money or projects. Answers cite the records they come from.</p>
+              <div className="mx-auto mt-5 grid max-w-2xl gap-2 sm:grid-cols-2">
+                {suggestions.map((s) => (
+                  <button key={s} onClick={() => void ask(s)} className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 py-2.5 text-left text-sm text-[var(--ink-2)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]">
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((m, idx) =>
+              m.role === "user" ? (
+                <div key={idx} className="flex justify-end">
+                  <p className="max-w-xl rounded-2xl rounded-br-md bg-[var(--ink-1)] px-4 py-2.5 text-sm text-white">{m.text}</p>
+                </div>
+              ) : (
+                <AnswerBubble key={idx} message={m} onFollowUp={(q) => void ask(q)} onMakeAction={() => makeAction(m.answer)} />
+              ),
+            )
+          )}
+          {loading ? (
+            <div className="flex items-center gap-2 text-sm text-[var(--ink-3)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" /> {ai.enabled ? "Titan is thinking..." : "Analysing..."}
+            </div>
+          ) : null}
+          <div ref={endRef} />
+        </div>
+        <form onSubmit={onSubmit} className="border-t border-[var(--line)] p-3">
+          <div className="flex items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-3 py-1.5 focus-within:border-[var(--accent)] focus-within:ring-4 focus-within:ring-[var(--accent-soft)]">
+            <input
+              aria-label="Ask Titan a question"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask anything about the business..."
+              className="flex-1 bg-transparent py-1.5 text-[15px] outline-none"
+              autoFocus
+            />
+            <button type="submit" disabled={loading || !input.trim()} aria-label="Send" className="btn btn-ai h-8 w-8 rounded-lg p-0">
+              <ArrowUp className="h-4 w-4" />
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
 
-      <section className="grid gap-4 lg:grid-cols-4">
-        <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-1">
-          <h2 className="font-serif text-xl text-slate-900">Suggested Questions</h2>
-          <div className="mt-3 space-y-2">
-            {askTitanQuestions.map((question) => (
-              <button
-                key={question}
-                onClick={() => ask(question)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-100"
-              >
-                {question}
+function AnswerBubble({
+  message,
+  onFollowUp,
+  onMakeAction,
+}: {
+  message: Extract<Message, { role: "assistant" }>;
+  onFollowUp: (q: string) => void;
+  onMakeAction: () => void;
+}) {
+  const [showData, setShowData] = useState(false);
+  const { answer } = message;
+  const headers = Object.keys(answer.supportingRecords[0] ?? {});
+  return (
+    <div className="flex gap-3">
+      <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)]">
+        <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+      </span>
+      <div className="min-w-0 flex-1 space-y-3">
+        <p className="whitespace-pre-line text-[15px] leading-relaxed text-[var(--ink-1)]">{message.text}</p>
+        {message.aiError ? <p className="text-xs text-[var(--warn-ink)]">AI unavailable ({message.aiError.slice(0, 100)}); answered by the local engine.</p> : null}
+
+        {answer.recommendedNextAction ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-3.5 py-2.5">
+            <p className="min-w-0 flex-1 text-sm">
+              <span className="font-semibold">Next step:</span> {answer.recommendedNextAction}
+            </p>
+            <button className="btn btn-sm" onClick={onMakeAction}>
+              <Plus className="h-3.5 w-3.5" /> Make it an action
+            </button>
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-3)]">
+          <span className={cn("chip", answer.narrativeSource === "AI Narrative" && "chip-ai")}>{answer.narrativeSource === "AI Narrative" ? "AI answer" : "Local engine"}</span>
+          <span className="chip">Confidence {answer.confidenceScore}%</span>
+          {answer.sources.map((s) => (
+            <span key={s} className="chip">
+              {s}
+            </span>
+          ))}
+          {headers.length ? (
+            <button className="inline-flex items-center gap-0.5 font-medium text-[var(--ink-2)] hover:text-[var(--ink-1)]" onClick={() => setShowData((v) => !v)}>
+              {answer.supportingRecords.length} supporting records <ChevronDown className={cn("h-3.5 w-3.5 transition", showData && "rotate-180")} />
+            </button>
+          ) : null}
+        </div>
+
+        {showData && headers.length ? (
+          <div className="overflow-x-auto rounded-xl border border-[var(--line)]">
+            <table className="min-w-full text-left text-xs">
+              <thead className="bg-[var(--surface-2)] text-[var(--ink-3)]">
+                <tr>
+                  {headers.map((h) => (
+                    <th key={h} className="px-3 py-2 font-semibold">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {answer.supportingRecords.map((row, i) => (
+                  <tr key={i} className="border-t border-[var(--line)]">
+                    {headers.map((h) => (
+                      <td key={h} className="px-3 py-2 text-[var(--ink-2)]">
+                        {row[h]}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+
+        {answer.followUps?.length ? (
+          <div className="flex flex-wrap gap-1.5">
+            {answer.followUps.map((f) => (
+              <button key={f} onClick={() => onFollowUp(f)} className="rounded-full border border-[var(--line-strong)] px-3 py-1 text-xs text-[var(--ink-2)] hover:border-[var(--accent)] hover:text-[var(--accent-ink)]">
+                {f}
               </button>
             ))}
           </div>
-        </article>
-
-        <article className="flex min-h-[60vh] flex-col rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-3">
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
-            {messages.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-600">
-                Ask Titan about overdue work, blocked work, projects, KPIs, financial exceptions, decisions, risks, wins, or stale data.
-              </div>
-            ) : (
-              messages.map((message, idx) => (
-                <div key={idx} className={message.role === "user" ? "ml-auto max-w-2xl" : "mr-auto max-w-2xl"}>
-                  <div
-                    className={
-                      message.role === "user"
-                        ? "rounded-2xl bg-[#1e2a44] p-4 text-white"
-                        : "rounded-2xl border border-slate-200 bg-[#fcfbf7] p-4 text-slate-800"
-                    }
-                  >
-                    <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-[0.12em] opacity-80">
-                      {message.role === "user" ? <User className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
-                      {message.role}
-                    </div>
-                    <p className="text-sm leading-6">{message.text}</p>
-                    {message.role === "assistant" && message.answer ? (
-                      <div className="mt-4 space-y-3">
-                        <ConfidenceBadge confidence={message.answer.confidenceScore} />
-                        <SourceCitation sources={message.answer.sources} />
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          <div className="rounded-lg border border-slate-200 bg-white p-2 text-slate-800">
-                            <p className="text-xs uppercase tracking-wide text-slate-500">Relevant Number</p>
-                            <p className="text-sm font-semibold">{message.answer.relevantNumber}</p>
-                          </div>
-                          <div className="rounded-lg border border-slate-200 bg-white p-2 text-slate-800">
-                            <p className="text-xs uppercase tracking-wide text-slate-500">Narrative Source</p>
-                            <p className="text-sm font-semibold">{message.answer.narrativeSource}</p>
-                          </div>
-                        </div>
-                        {message.answer.recommendedNextAction ? (
-                          <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                            Recommended next action: {message.answer.recommendedNextAction}
-                          </div>
-                        ) : null}
-                        <div className="overflow-x-auto rounded-xl border border-slate-200">
-                          <table className="min-w-full text-left text-xs">
-                            <thead className="bg-slate-100 text-slate-600">
-                              <tr>
-                                {Object.keys(message.answer.supportingRecords[0] ?? {}).map((header) => (
-                                  <th key={header} className="px-3 py-2 font-semibold">
-                                    {header}
-                                  </th>
-                                ))}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {message.answer.supportingRecords.map((row, rowIdx) => (
-                                <tr key={rowIdx} className="border-t border-slate-100">
-                                  {Object.keys(row).map((key) => (
-                                    <td key={key} className="px-3 py-2 text-slate-700">
-                                      {row[key]}
-                                    </td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-          <form onSubmit={onSubmit} className="border-t border-slate-200 p-4">
-            <div className="flex gap-2">
-              <input
-                aria-label="Ask Titan question"
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder="Type your executive question"
-                className="flex-1 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm outline-none focus:border-slate-500"
-              />
-              <button type="submit" disabled={loading} className="rounded-xl bg-[#1e2a44] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-                <Send className="mr-1 inline h-4 w-4" /> {loading ? "Thinking..." : "Send"}
-              </button>
-            </div>
-          </form>
-        </article>
-      </section>
+        ) : null}
+      </div>
     </div>
   );
 }

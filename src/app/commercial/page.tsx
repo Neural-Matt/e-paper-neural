@@ -2,171 +2,185 @@
 
 import { Suspense, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Opportunity } from "@/data/types";
-import { PageHeader } from "@/components/ui/PageHeader";
-import { ResponsiveTable, TableColumn } from "@/components/ui/ResponsiveTable";
+import { AlertTriangle, ChevronRight, Plus } from "lucide-react";
+import { PipelineStageChart, HorizontalBarChart } from "@/components/charts/Charts";
+import { RecordEditor } from "@/components/data/RecordEditor";
+import { RecordTable } from "@/components/data/RecordTable";
 import { ChartCard } from "@/components/ui/ChartCard";
-import { PipelineStageChart } from "@/components/charts/Charts";
-import { formatFullKwacha } from "@/lib/utils";
-import { Drawer } from "@/components/ui/Drawer";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { StatTile } from "@/components/ui/StatTile";
+import { useToast } from "@/components/ui/Toast";
+import { Opportunity } from "@/data/types";
+import { isPastDate, daysFromNow } from "@/lib/date";
+import { formatMoney, pipelineSummary } from "@/lib/metrics";
+import { normalizeRecord } from "@/lib/schemas";
 import { useDemoStore } from "@/state/demo-store";
 
-const stages: Opportunity["stage"][] = ["Lead", "Qualified", "Discovery", "Proposal", "Commercial Review", "Negotiation", "Won", "Lost"];
+const openStages: Opportunity["stage"][] = ["Lead", "Qualified", "Discovery", "Proposal", "Commercial Review", "Negotiation"];
+const defaultProbability: Partial<Record<Opportunity["stage"], number>> = { Lead: 10, Qualified: 20, Discovery: 35, Proposal: 50, "Commercial Review": 70, Negotiation: 85, Won: 100, Lost: 0 };
 
 export default function CommercialPage() {
   return (
-    <Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Loading commercial context...</div>}>
+    <Suspense fallback={null}>
       <CommercialContent />
     </Suspense>
   );
 }
 
 function CommercialContent() {
-  const { data } = useDemoStore();
-  const opportunities = data.opportunities;
+  const { data, upsertRecord } = useDemoStore();
+  const { pushToast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const view = searchParams.get("view") === "kanban" ? "kanban" : "table";
-  const stageFilter = searchParams.get("stage") ?? "All";
-  const selectedOpportunityId = searchParams.get("opportunity");
+  const view = searchParams.get("view") === "board" ? "board" : "table";
+  const selectedId = searchParams.get("opportunity");
+  const selected = data.opportunities.find((o) => o.id === selectedId) ?? null;
 
-  const updateParam = (key: string, value: string) => {
+  const setParam = (key: string, value?: string) => {
     const params = new URLSearchParams(searchParams.toString());
-    if (!value || value === "All" || (key === "view" && value === "table")) {
-      params.delete(key);
-    } else {
-      params.set(key, value);
-    }
-    const query = params.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+    if (value) params.set(key, value);
+    else params.delete(key);
+    const q = params.toString();
+    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
   };
 
-  const summary = useMemo(() => {
-    const target =
-      stageFilter === "All" ? opportunities : opportunities.filter((item) => item.stage === stageFilter);
-    const total = target.reduce((sum, item) => sum + item.value, 0);
-    const weighted = target.reduce((sum, item) => sum + item.value * (item.probability / 100), 0);
-    const atRisk = target.filter((item) => item.atRisk).length;
-    const avgDays = target.length > 0 ? Math.round(target.reduce((sum, item) => sum + item.daysInStage, 0) / target.length) : 0;
-    return { total, weighted, atRisk, avgDays };
-  }, [opportunities, stageFilter]);
+  const summary = useMemo(() => pipelineSummary(data), [data]);
+  const attention = summary.open
+    .map((o) => {
+      const reasons: string[] = [];
+      if (isPastDate(o.expectedCloseDate)) reasons.push("past expected close");
+      if (o.daysInStage > 10) reasons.push(`${o.daysInStage} days in ${o.stage}`);
+      if (!o.nextAction) reasons.push("no next action");
+      if (o.atRisk) reasons.push("flagged at risk");
+      return { o, reasons };
+    })
+    .filter((x) => x.reasons.length)
+    .sort((a, b) => b.o.value - a.o.value);
 
-  const filteredOpportunities =
-    stageFilter === "All" ? opportunities : opportunities.filter((item) => item.stage === stageFilter);
-  const selectedOpportunity = filteredOpportunities.find((item) => item.id === selectedOpportunityId) ?? opportunities.find((item) => item.id === selectedOpportunityId) ?? null;
+  const stageData = openStages.map((stage) => ({ stage, value: summary.open.filter((o) => o.stage === stage).reduce((s, o) => s + o.value, 0) }));
+  const sectorData = Object.entries(summary.open.reduce<Record<string, number>>((acc, o) => ({ ...acc, [o.sector || "Other"]: (acc[o.sector || "Other"] ?? 0) + o.value }), {})).map(([name, value]) => ({ name, value }));
+  const avgDays = summary.open.length ? Math.round(summary.open.reduce((s, o) => s + o.daysInStage, 0) / summary.open.length) : 0;
 
-  const stageData = stages
-    .filter((stage) => !["Won", "Lost"].includes(stage))
-    .map((stage) => ({
-      stage,
-      value: filteredOpportunities.filter((item) => item.stage === stage).reduce((sum, item) => sum + item.value, 0),
-    }));
+  const advance = (o: Opportunity) => {
+    const idx = openStages.indexOf(o.stage);
+    const next: Opportunity["stage"] = idx >= 0 && idx < openStages.length - 1 ? openStages[idx + 1] : "Won";
+    const updated = normalizeRecord("opportunities", { ...o, stage: next, probability: Math.max(o.probability, defaultProbability[next] ?? o.probability) }, o as never);
+    upsertRecord("opportunities", updated as never);
+    pushToast(`${o.account} moved to ${next}`, { action: { label: "Undo", onClick: () => upsertRecord("opportunities", o) } });
+  };
 
-  const sectorData = Object.entries(
-    filteredOpportunities.reduce<Record<string, number>>((acc, item) => {
-      acc[item.sector] = (acc[item.sector] ?? 0) + item.value;
-      return acc;
-    }, {}),
-  ).map(([stage, value]) => ({ stage, value }));
-
-  const columns: TableColumn<Opportunity>[] = [
-    {
-      key: "account",
-      label: "Account",
-      render: (value, row) => (
-        <button className="text-left font-semibold text-slate-900 underline" onClick={() => updateParam("opportunity", row.id)}>
-          {String(value)}
-        </button>
-      ),
-    },
-    { key: "sector", label: "Sector" },
-    { key: "stage", label: "Stage" },
-    { key: "value", label: "Value", render: (value) => formatFullKwacha(Number(value)) },
-    { key: "probability", label: "Probability", render: (value) => `${value}%` },
-    { key: "owner", label: "Owner" },
-    { key: "daysInStage", label: "Days in stage" },
-  ];
+  const pushCloseDate = (o: Opportunity) => {
+    const date = daysFromNow(14);
+    upsertRecord("opportunities", normalizeRecord("opportunities", { ...o, expectedCloseDate: date }, o as never) as never);
+    pushToast(`${o.account} close date moved to ${date}`, { action: { label: "Undo", onClick: () => upsertRecord("opportunities", o) } });
+  };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
-        title="Commercial Pipeline"
-        description="Pipeline visibility from lead to close with risk and velocity indicators."
-        actions={<button className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" onClick={() => updateParam("view", view === "table" ? "kanban" : "table")}>{view === "table" ? "Kanban view" : "Table view"}</button>}
+        title="Commercial pipeline"
+        description="What's moving, what's stuck, and what will close."
+        actions={
+          <>
+            <div className="seg">
+              <button data-active={view === "table"} onClick={() => setParam("view")}>
+                Table
+              </button>
+              <button data-active={view === "board"} onClick={() => setParam("view", "board")}>
+                Board
+              </button>
+            </div>
+            <button className="btn btn-primary" onClick={() => setParam("opportunity", "new")}>
+              <Plus className="h-4 w-4" /> New deal
+            </button>
+          </>
+        }
       />
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-3 md:grid-cols-3">
-          <select
-            aria-label="Opportunity stage filter"
-            value={stageFilter}
-            onChange={(event) => updateParam("stage", event.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option>All</option>
-            {stages.map((stage) => (
-              <option key={stage}>{stage}</option>
+      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile label="Open pipeline" value={formatMoney(summary.total)} context={`${summary.open.length} open deals`} />
+        <StatTile label="Weighted forecast" value={formatMoney(summary.weighted)} context="Value × probability" />
+        <StatTile label="Deals needing attention" value={attention.length} tone={attention.length ? "warning" : "positive"} delta={attention.length ? formatMoney(attention.reduce((s, x) => s + x.o.value, 0)) : "none"} context="Stalled, slipping or no next step" />
+        <StatTile label="Avg days in stage" value={avgDays} context="Lower is healthier" />
+      </section>
+
+      {attention.length ? (
+        <section className="card">
+          <div className="border-b border-[var(--line)] px-5 py-3.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+              <AlertTriangle className="h-3.5 w-3.5 text-[var(--warn-ink)]" /> Deals needing attention
+            </h3>
+          </div>
+          <ul>
+            {attention.map(({ o, reasons }) => (
+              <li key={o.id} className="flex flex-wrap items-center gap-3 border-b border-[var(--line)] px-5 py-3 last:border-0">
+                <button className="min-w-0 flex-1 text-left" onClick={() => setParam("opportunity", o.id)}>
+                  <p className="text-sm font-medium text-[var(--ink-1)]">
+                    {o.account} <span className="font-normal text-[var(--ink-3)]">· {formatMoney(o.value)} · {o.stage}</span>
+                  </p>
+                  <p className="text-xs text-[var(--warn-ink)]">{reasons.join(" · ")}</p>
+                </button>
+                <div className="flex gap-1.5">
+                  <button className="btn btn-sm" onClick={() => advance(o)}>
+                    Advance stage <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                  {isPastDate(o.expectedCloseDate) ? (
+                    <button className="btn btn-sm" onClick={() => pushCloseDate(o)}>
+                      Reforecast +14d
+                    </button>
+                  ) : null}
+                </div>
+              </li>
             ))}
-          </select>
-          <button className="rounded-xl border border-slate-300 px-3 py-2 text-sm" onClick={() => updateParam("stage", "All")}>
-            Clear stage filter
-          </button>
-          <p className="self-center text-xs text-slate-500">URL synced filter for shareable pipeline context.</p>
-        </div>
-      </section>
+          </ul>
+        </section>
+      ) : null}
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Total Pipeline</p><p className="mt-2 text-2xl font-semibold">{formatFullKwacha(summary.total)}</p></article>
-        <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Weighted Pipeline</p><p className="mt-2 text-2xl font-semibold">{formatFullKwacha(summary.weighted)}</p></article>
-        <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Opportunities at Risk</p><p className="mt-2 text-2xl font-semibold text-red-700">{summary.atRisk}</p></article>
-        <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Average Days in Stage</p><p className="mt-2 text-2xl font-semibold">{summary.avgDays}</p></article>
-        <article className="rounded-2xl border border-slate-200 bg-white p-4"><p className="text-xs uppercase tracking-wide text-slate-500">Expected Revenue</p><p className="mt-2 text-2xl font-semibold text-emerald-700">{formatFullKwacha(summary.weighted)}</p></article>
-      </section>
-
-      <section className="grid gap-4 xl:grid-cols-2">
-        <ChartCard title="Pipeline by Stage">
+      <section className="grid gap-5 xl:grid-cols-2">
+        <ChartCard title="Pipeline by stage" subtitle="Open value at each stage">
           <PipelineStageChart data={stageData} />
         </ChartCard>
-        <ChartCard title="Pipeline by Client Sector">
-          <PipelineStageChart data={sectorData} />
+        <ChartCard title="Pipeline by sector" subtitle="Open value, ranked">
+          <HorizontalBarChart data={sectorData} valueFormat="money" />
         </ChartCard>
       </section>
 
       {view === "table" ? (
-        <ResponsiveTable columns={columns} data={filteredOpportunities} />
+        <RecordTable collection="opportunities" title="All deals" description="Click a row to edit. Changing the stage resets days-in-stage automatically." />
       ) : (
-        <section className="grid gap-4 lg:grid-cols-4">
-          {stages.filter((stage) => !["Won", "Lost"].includes(stage)).map((stage) => (
-            <article key={stage} className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-              <h3 className="mb-3 text-sm font-semibold text-slate-900">{stage}</h3>
-              <div className="space-y-2">
-                {filteredOpportunities.filter((item) => item.stage === stage).map((item) => (
-                  <div key={item.id} className="rounded-xl bg-slate-50 p-3 text-sm">
-                    <button className="font-semibold text-slate-900 underline" onClick={() => updateParam("opportunity", item.id)}>{item.account}</button>
-                    <p className="text-slate-600">{formatFullKwacha(item.value)}</p>
-                    <p className="text-xs text-slate-500">{item.owner} • {item.daysInStage} days</p>
-                  </div>
-                ))}
-              </div>
-            </article>
-          ))}
+        <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {openStages.map((stage) => {
+            const deals = summary.open.filter((o) => o.stage === stage);
+            return (
+              <article key={stage} className="rounded-2xl bg-[#eceef2] p-2.5">
+                <div className="mb-2 flex items-baseline justify-between px-1">
+                  <h3 className="text-xs font-semibold text-[var(--ink-1)]">{stage}</h3>
+                  <span className="text-[11px] text-[var(--ink-3)]">{formatMoney(deals.reduce((s, o) => s + o.value, 0))}</span>
+                </div>
+                <div className="space-y-2">
+                  {deals.map((o) => (
+                    <div key={o.id} className="card p-3">
+                      <button className="text-left text-sm font-medium hover:underline" onClick={() => setParam("opportunity", o.id)}>
+                        {o.account}
+                      </button>
+                      <p className="text-xs text-[var(--ink-3)]">
+                        {formatMoney(o.value)} · {o.probability}% · {o.daysInStage}d
+                      </p>
+                      <button className="btn btn-ghost btn-sm mt-1.5 w-full" onClick={() => advance(o)}>
+                        Advance <ChevronRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                  {deals.length === 0 ? <p className="px-1 py-3 text-center text-xs text-[var(--ink-3)]">Empty</p> : null}
+                </div>
+              </article>
+            );
+          })}
         </section>
       )}
 
-      <Drawer open={Boolean(selectedOpportunity)} onClose={() => updateParam("opportunity", "")} title={selectedOpportunity?.account ?? "Opportunity detail"}>
-        {selectedOpportunity ? (
-          <div className="space-y-3 text-sm text-slate-700">
-            <p><span className="font-semibold text-slate-900">Stage:</span> {selectedOpportunity.stage}</p>
-            <p><span className="font-semibold text-slate-900">Value:</span> {formatFullKwacha(selectedOpportunity.value)}</p>
-            <p><span className="font-semibold text-slate-900">Probability:</span> {selectedOpportunity.probability}%</p>
-            <p><span className="font-semibold text-slate-900">Owner:</span> {selectedOpportunity.owner}</p>
-            <p><span className="font-semibold text-slate-900">Days in stage:</span> {selectedOpportunity.daysInStage}</p>
-            <p><span className="font-semibold text-slate-900">Expected close:</span> {selectedOpportunity.expectedCloseDate ?? "Not set"}</p>
-            <p><span className="font-semibold text-slate-900">Next action:</span> {selectedOpportunity.nextAction || "No next action"}</p>
-          </div>
-        ) : null}
-      </Drawer>
+      <RecordEditor target={selectedId ? { collection: "opportunities", record: (selected as never) ?? null } : null} onClose={() => setParam("opportunity")} />
     </div>
   );
 }

@@ -40,23 +40,23 @@ export function GuidedDemoOverlay() {
 
   return (
     <div className="pointer-events-none fixed inset-0 z-[70]">
-      <div className="pointer-events-auto absolute bottom-4 right-4 max-w-sm rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl">
-        <p className="text-xs uppercase tracking-[0.12em] text-slate-500">Guided Demo</p>
-        <h3 className="mt-1 font-serif text-xl text-slate-900">{step.title}</h3>
+      <div className="pointer-events-auto absolute bottom-4 right-4 max-w-sm rise rounded-2xl border border-[var(--line)] bg-white p-4 shadow-2xl">
+        <p className="kicker">Guided tour</p>
+        <h3 className="mt-1 text-base font-semibold text-[var(--ink-1)]">{step.title}</h3>
         <p className="mt-2 text-sm text-slate-700">{step.description}</p>
         <p className="mt-2 text-xs text-slate-500">
           Step {guidedStepIndex + 1} of {guidedSteps.length}
         </p>
         <div className="mt-4 flex items-center gap-2">
           <button
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700 disabled:opacity-50"
+            className="btn btn-sm"
             disabled={isFirst}
             onClick={previousGuidedStep}
           >
             Back
           </button>
           <button
-            className="rounded-lg bg-[#1e2a44] px-3 py-2 text-xs font-semibold text-white"
+            className="btn btn-sm btn-primary"
             onClick={isLast ? stopGuidedDemo : nextGuidedStep}
           >
             {isLast ? "Finish" : "Next"}

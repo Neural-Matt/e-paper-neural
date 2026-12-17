@@ -1,204 +1,94 @@
 # Titan Brief
 
-Titan Brief is an executive intelligence platform that turns tasks, projects, KPIs, financial metrics, and commercial pipeline activity into a daily decision briefing.
+Titan Brief is an AI-assisted executive command centre. It turns tasks, projects, KPIs, finance and pipeline data into a ranked daily brief, then lets you act on it in one click.
 
-Core promise: Know what changed. Decide what happens next.
+Core promise: know what changed, decide what happens next, with as little typing as possible.
 
-## Technology
+## Quick start
 
-- Next.js App Router
-- TypeScript
-- Tailwind CSS
-- Lucide React
-- Recharts
-- Local deterministic intelligence engine
+```bash
+npm install
+npm run dev
+# open http://localhost:3000
+```
 
-## Installation
+No other services are needed. Everything works offline with the built-in local intelligence engine. Connecting an AI model is optional (see below).
 
-- npm install
+## What's in it
 
-## Quick Start (Codespaces)
+| Route | Purpose |
+| --- | --- |
+| `/` Command Centre | Morning brief with "do these today", live company health score, KPI tiles, ranked priorities, decisions waiting, revenue and health trends |
+| `/daily-brief` | Editorial edition of the brief: print/PDF, copy, email, mark reviewed |
+| `/ask-titan` | Chat over your live data: local answers instantly, AI narrative when connected, follow-up suggestions, "make it an action" |
+| `/action-centre` | All commitments: plain-English quick add, one-tap filters, tick to complete, click a status to cycle it, decision log |
+| `/projects` | Schedule position vs plan, blockers, full editor |
+| `/commercial` | Pipeline attention list (advance stage, reforecast), table and board views |
+| `/finance` | Receivables to chase or mark paid, exceptions, budget lines, charts |
+| `/operations` | Team filter, click-to-update metrics, computed watchlist |
+| `/data-sources` | CSV import with column auto-mapping, templates, source freshness, data manager for every collection, JSON backup |
+| `/settings` | Profile, AI model connection, backup, restore and reset |
 
-1. Open the repository in GitHub Codespaces.
-2. In terminal: `npm install`
-3. Start the app: `npm run dev`
-4. Open `http://localhost:3000`
+## Low-effort workflow
 
-No additional services are required for demo mode.
+- **Ctrl/⌘ + K, from anywhere.** Type what you want in plain English:
+  - `Peter to send MTN pricing appendix by Friday, urgent`: creates an action with owner, due date and priority
+  - `Decide on Airtel temporary connectivity by tomorrow`: logs a decision
+  - `SLA attainment is now 93%`: updates the metric, its trend and its tone
+  - `What is overdue?`: answers the question
+  - Anything else searches records and pages
+- **One-click Assign** on any risk creates an owned action with the recommended next step. Every change has an Undo toast.
+- **Approve / Defer / Delegate** decisions without opening a form.
+- **Inline edits**: click a metric to change it, drag a project's progress, click a status chip to cycle it.
+- **Every collection is editable** from schema-driven forms and tables, with CSV import and export.
 
-## Run
+All data persists in the browser's local storage. Settings → Reset demo data restores the seed.
 
-- npm run dev
+## Connecting an AI model (optional, free options work)
 
-App URL: http://localhost:3000
+Titan Brief talks to any **OpenAI-compatible** endpoint. That covers free and open-source options:
 
-## Environment Configuration
+| Provider | Base URL | Example model | Key |
+| --- | --- | --- | --- |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` | yes (low cost) |
+| OpenRouter | `https://openrouter.ai/api/v1` | `deepseek/deepseek-chat:free` | yes (free tier) |
+| Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | yes (free tier) |
+| Ollama (local) | `http://localhost:11434/v1` | `llama3.1`, `qwen2.5`, `deepseek-r1` | no |
+| LM Studio (local) | `http://localhost:1234/v1` | your loaded model | no |
 
-By default, Titan Brief works fully in deterministic local mode.
+**Option A, in the app:** Settings → AI model → pick a preset, paste a key, and press *Test connection*. This config is stored in that browser only.
 
-Optional AI narrative enhancement:
+**Option B, server-wide:** copy `.env.example` to `.env.local`, then set `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY`. Set `AI_LOCK_CONFIG=true` to ignore browser settings.
 
-1. Copy `.env.example` to `.env.local`
-2. Set `OPENAI_API_KEY`
-3. Restart the dev server
+When connected, the AI:
+- writes the morning brief (once a day, cached)
+- answers Ask Titan questions with a narrative, a next action and follow-ups
+- turns messy captured text into a structured action
 
-If no key is present, Ask Titan still works using local intelligence and graceful fallback.
+Facts and scores are always computed locally. The model only narrates a compact snapshot of them. If the model is unreachable, every feature falls back to the local engine automatically. Reasoning models' `<think>` output is stripped.
 
-## Main Routes
+Requests go through `/api/ai` (`src/app/api/ai/route.ts`), so keys set in the environment are never sent to the browser.
 
-- / Executive Home
-- /daily-brief Daily Executive Edition (generated from current signal output)
-- /ask-titan Local question-answering interface with optional AI narrative layer
-- /action-centre Interactive action management with local persistence
-- /projects Project portfolio and detail drawer
-- /commercial Pipeline table and kanban with opportunity drawer
-- /finance Finance metrics and exception stories
-- /operations Operations intelligence
-- /data-sources Source health, import simulation, and data quality panel
-- /settings Settings and demo reset controls
+## Architecture
 
-## Product Experience Enhancements
+- `src/data/`: types and seed data. The seed is rebased so its dates are relative to today.
+- `src/state/demo-store.tsx`: workspace store (persisted), CRUD, decisions, reviewed signals, settings
+- `src/lib/signal-engine.ts`, `story-ranking.ts`: deterministic risk/win detection and ranking (direction-aware for "lower is better" metrics)
+- `src/lib/metrics.ts`: company health score and its four drivers
+- `src/lib/quick-capture.ts`: plain-English parser for people, dates, priority, decisions and metric updates
+- `src/lib/schemas.ts`, `csv.ts`: form/table schemas, record normalisation, CSV import and export
+- `src/lib/local-qa.ts`, `local-brief.ts`: offline answers and brief
+- `src/lib/ai-provider.ts`, `ai-context.ts`, `src/state/use-ai.ts`: AI layer
+- `src/components/experience/`: command palette, AI brief card, signal drawer, decisions panel, guided tour
 
-- Presentation Mode toggle in the top bar for boardroom-style demo view.
-- Guided Demo walkthrough across health, lead story, decisions, Ask Titan, Action Centre, and data quality.
-- First-use onboarding modal explaining data flow and key actions.
-- Improved modal/drawer close behavior (including `Esc`) and refined transitions.
-- Enhanced chart and table readability for mobile and desktop.
-- Subtle demonstration-data labels to set demo expectations.
+## Verification
 
-## Central Demo Data Architecture
+- `npx tsc --noEmit`
+- `npm run lint`
+- `npm run build`
+- A browser end-to-end pass (41 checks) covered every page, every quick action, CSV import, the palette parser, and AI connection, brief, answers, capture and fallback against a mock OpenAI-compatible server.
 
-The shared typed data layer is in:
+## Known limitations
 
-- [src/data/types.ts](src/data/types.ts)
-- [src/data/demo-data.ts](src/data/demo-data.ts)
-
-Core entities include:
-
-- Users
-- Departments
-- Tasks
-- Actions
-- Projects
-- Opportunities
-- KPIs
-- Finance metrics and finance ledger lines
-- Receivables
-- Operational metrics
-- Data sources
-- Executive decisions
-
-All major pages consume this central model through the shared store:
-
-- [src/state/demo-store.tsx](src/state/demo-store.tsx)
-
-UI presentation and onboarding preferences are managed in:
-
-- [src/state/ui-preferences.tsx](src/state/ui-preferences.tsx)
-
-## Local Signal Engine
-
-Signal generation and ranking are deterministic and local:
-
-- [src/lib/signal-engine.ts](src/lib/signal-engine.ts)
-- [src/lib/story-ranking.ts](src/lib/story-ranking.ts)
-- [src/lib/data-quality.ts](src/lib/data-quality.ts)
-
-Signal categories:
-
-- Tasks
-- Projects
-- KPI
-- Commercial
-- Finance
-- Operations
-- Data quality
-
-Each signal includes ID, type, category, severity, title, description, why-it-matters, owner, department, source, evidence, recommended action, confidence, detected date, and related record ID.
-
-## Feature Map by Layer
-
-- Data and schema: `src/data/*`
-- Rule engines and quality: `src/lib/signal-engine.ts`, `src/lib/story-ranking.ts`, `src/lib/data-quality.ts`
-- Shared runtime store: `src/state/demo-store.tsx`
-- UI preferences and guided demo: `src/state/ui-preferences.tsx`
-- Experience overlays: `src/components/experience/*`
-- Layout shell and navigation: `src/components/layout/*`
-- Reusable UI primitives: `src/components/ui/*`
-- Page surfaces: `src/app/*`
-
-## Ask Titan Intelligence
-
-Ask Titan uses lightweight local intent matching and response generation:
-
-- [src/lib/local-qa.ts](src/lib/local-qa.ts)
-
-Supported intents include overdue work, blocked work, project health, KPI performance, commercial pipeline, stalled opportunities, financial exceptions, decisions required, department performance, data freshness, top risks, and recent wins.
-
-## Optional AI Integration (Safe Fallback)
-
-Optional server-side narrative endpoint:
-
-- [src/app/api/executive-explainer/route.ts](src/app/api/executive-explainer/route.ts)
-- [src/lib/ai-explainer.ts](src/lib/ai-explainer.ts)
-
-Behavior:
-
-- Reads API key from environment variables only
-- Never exposes API key to browser
-- Falls back automatically to deterministic local output if no key or request failure
-- Keeps factual calculations in local engine
-- Sends only minimal structured summary for narrative generation
-
-Environment template:
-
-- [.env.example](.env.example)
-
-## Local Storage Behavior
-
-Titan Brief persists demo action changes in browser local storage:
-
-- Action creation and edits
-- Status updates
-- Owner updates
-- Priority updates
-- Due dates
-- Comments
-- Completion marking
-
-Storage is managed in:
-
-- [src/state/demo-store.tsx](src/state/demo-store.tsx)
-
-## Reset Demo Data
-
-Use the Reset demo data button in Settings to restore seed action data and refresh generated signal state.
-
-## How to Add Another Data Source Later
-
-1. Add typed fields in [src/data/types.ts](src/data/types.ts) if needed.
-2. Add the source record in [src/data/demo-data.ts](src/data/demo-data.ts).
-3. Add freshness and quality rules in [src/lib/data-quality.ts](src/lib/data-quality.ts).
-4. Add signal rules in [src/lib/signal-engine.ts](src/lib/signal-engine.ts) if the source drives executive alerts.
-5. Expose source visual status in [src/app/data-sources/page.tsx](src/app/data-sources/page.tsx).
-
-## Verification Completed
-
-- npx tsc --noEmit
-- npm run lint
-- npm run build
-
-## Known Limitations
-
-- Demo data is static seed content plus local browser mutations; there is no backend database.
-- Ask Titan local engine is deterministic intent matching, not full semantic retrieval.
-- AI narrative output is optional and non-authoritative; calculations remain local.
-- Authentication and role-based access control are not implemented in demo mode.
-
-## Roadmap
-
-1. Add role-aware brief views and executive persona presets.
-2. Introduce scenario simulation for "what-if" planning on major risks.
-3. Add server-backed persistence and multi-user collaboration.
-4. Integrate real connectors (ERP/CRM/PM tools) with ingestion observability.
-5. Add downloadable board pack generation with governance audit trail.
+- No backend database or authentication. Data lives in the browser (use JSON backup to move it).
+- The local Q&A uses intent matching, not semantic retrieval. Connect a model for open-ended questions.

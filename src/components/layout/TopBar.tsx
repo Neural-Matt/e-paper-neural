@@ -1,127 +1,124 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { Bell, Menu, Presentation, Search, Sparkles } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, Command, Menu, Presentation, Sparkles } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { pageTitles } from "@/components/layout/navigation";
-import { organisationName, users } from "@/data/demo-data";
+import { SeverityDot } from "@/components/ui/SignalBits";
 import { useDemoStore } from "@/state/demo-store";
 import { useUiPreferences } from "@/state/ui-preferences";
+import { cn } from "@/lib/utils";
+
+function initials(name: string) {
+  return name
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+}
 
 export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
-  const user = users[0];
-  const { data, storyPack } = useDemoStore();
-  const { presentationMode, setPresentationMode, startGuidedDemo } = useUiPreferences();
-  const [query, setQuery] = useState("");
+  const { rankedSignals, reviewedSignalIds, settings, markSignalsReviewed } = useDemoStore();
+  const { presentationMode, setPresentationMode, startGuidedDemo, openPalette } = useUiPreferences();
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
 
-  const results = useMemo(() => {
-    if (!query.trim()) return [];
-    const q = query.toLowerCase();
-    const stories = storyPack.topFiveStories.map((story) => ({
-      id: story.id,
-      label: story.title,
-      meta: "Story",
-      href: `/?story=${story.id}`,
-    }));
-    const projects = data.projects.map((project) => ({
-      id: project.id,
-      label: project.name,
-      meta: "Project",
-      href: `/projects?project=${project.id}`,
-    }));
-    const actions = data.actions.map((action) => ({
-      id: action.id,
-      label: action.title,
-      meta: "Action",
-      href: `/action-centre?search=${encodeURIComponent(action.title)}`,
-    }));
-    const opportunities = data.opportunities.map((opportunity) => ({
-      id: opportunity.id,
-      label: opportunity.account,
-      meta: "Opportunity",
-      href: `/commercial?opportunity=${opportunity.id}`,
-    }));
+  const alerts = rankedSignals.filter((s) => (s.severity === "Critical" || s.severity === "High") && !reviewedSignalIds.includes(s.id)).slice(0, 8);
 
-    return [...stories, ...projects, ...actions, ...opportunities]
-      .filter((item) => item.label.toLowerCase().includes(q))
-      .slice(0, 8);
-  }, [data.actions, data.opportunities, data.projects, query, storyPack.topFiveStories]);
+  useEffect(() => {
+    if (!bellOpen) return;
+    const onClick = (event: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) setBellOpen(false);
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [bellOpen]);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-[#fcfbf7]/95 backdrop-blur">
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3 md:px-6">
-        <button
-          className="rounded-lg border border-slate-300 p-2 md:hidden"
-          aria-label="Open navigation"
-          onClick={onOpenMenu}
-        >
+    <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--background)]/90 backdrop-blur">
+      <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
+        <button className="btn btn-ghost p-2 md:hidden" aria-label="Open navigation" onClick={onOpenMenu}>
           <Menu className="h-4 w-4" />
         </button>
-        <div>
-          <p className="text-xs uppercase tracking-[0.12em] text-slate-500">{organisationName}</p>
-          <h1 className={`font-serif text-slate-900 ${presentationMode ? "text-[1.75rem]" : "text-2xl"}`}>{pageTitles[pathname] ?? "Titan Brief"}</h1>
+        <div className="min-w-0">
+          <h1 className="truncate text-[15px] font-semibold text-[var(--ink-1)]">{pageTitles[pathname] ?? "Titan Brief"}</h1>
+          <p className="hidden text-xs text-[var(--ink-3)] sm:block">
+            {new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}
+          </p>
         </div>
-        <div className="ml-auto flex w-full items-center gap-2 md:w-auto">
-          <div className={`relative min-w-0 flex-1 md:flex-none ${presentationMode ? "md:w-96" : "md:w-72"}`}>
-            <label className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2">
-              <Search className="h-4 w-4 text-slate-500" />
-              <input
-                aria-label="Global search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search stories, projects, actions"
-                className="w-full bg-transparent text-sm outline-none placeholder:text-slate-400"
-              />
-            </label>
-            {results.length > 0 ? (
-              <div className="absolute z-50 mt-2 w-full rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
-                {results.map((result) => (
-                  <Link
-                    key={result.id}
-                    href={result.href}
-                    className="block rounded-lg px-2 py-2 text-sm text-slate-800 hover:bg-slate-100"
-                    onClick={() => setQuery("")}
-                  >
-                    <p className="font-semibold">{result.label}</p>
-                    <p className="text-xs text-slate-500">{result.meta}</p>
-                  </Link>
-                ))}
+
+        <button
+          onClick={() => openPalette()}
+          className="no-print mx-auto flex w-full max-w-md items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-3 py-2 text-left text-sm text-[var(--ink-3)] shadow-sm hover:border-[var(--accent)]"
+        >
+          <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+          <span className="flex-1 truncate">Ask, capture an action, or search...</span>
+          <kbd className="hidden items-center gap-0.5 rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-medium sm:inline-flex">
+            <Command className="h-3 w-3" />K
+          </kbd>
+        </button>
+
+        <div className="no-print flex items-center gap-1">
+          <div className="relative" ref={bellRef}>
+            <button aria-label="Alerts" className="btn btn-ghost relative p-2" onClick={() => setBellOpen((v) => !v)}>
+              <Bell className="h-4 w-4" />
+              {alerts.length ? (
+                <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--critical)] px-1 text-[9px] font-bold text-white">
+                  {alerts.length}
+                </span>
+              ) : null}
+            </button>
+            {bellOpen ? (
+              <div className="rise absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-xl">
+                <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2">
+                  <p className="text-sm font-semibold">Needs your attention</p>
+                  {alerts.length ? (
+                    <button className="text-xs font-medium text-[var(--accent)]" onClick={() => markSignalsReviewed(alerts.map((a) => a.id))}>
+                      Mark all seen
+                    </button>
+                  ) : null}
+                </div>
+                <div className="max-h-80 overflow-y-auto">
+                  {alerts.length === 0 ? <p className="p-4 text-sm text-[var(--ink-3)]">You&apos;re all caught up.</p> : null}
+                  {alerts.map((alert) => (
+                    <Link
+                      key={alert.id}
+                      href={`/?story=${alert.id}`}
+                      onClick={() => setBellOpen(false)}
+                      className="flex gap-2 border-b border-[var(--line)] px-3 py-2.5 last:border-0 hover:bg-[var(--surface-2)]"
+                    >
+                      <SeverityDot severity={alert.severity} className="mt-1.5" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--ink-1)]">{alert.title}</p>
+                        <p className="text-xs text-[var(--ink-3)]">{alert.owner} · {alert.category}</p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
               </div>
             ) : null}
           </div>
           <button
             aria-label="Toggle presentation mode"
-            className={`rounded-xl border px-3 py-2 text-xs font-semibold ${presentationMode ? "border-[#1e2a44] bg-[#1e2a44] text-white" : "border-slate-300 bg-white text-slate-700"}`}
+            title="Presentation mode"
+            className={cn("btn btn-ghost p-2", presentationMode && "bg-[var(--ink-1)] text-white hover:bg-[var(--ink-1)]")}
             onClick={() => setPresentationMode(!presentationMode)}
           >
-            <Presentation className="mr-1 inline h-4 w-4" />
-            {presentationMode ? "Exit Presentation" : "Presentation"}
+            <Presentation className="h-4 w-4" />
           </button>
-          <button
-            aria-label="Start guided demo"
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-            onClick={startGuidedDemo}
-          >
-            <Sparkles className="mr-1 inline h-4 w-4" /> Guided Demo
+          <button aria-label="Take the tour" title="Take the tour" className="btn btn-ghost hidden p-2 lg:inline-flex" onClick={startGuidedDemo}>
+            <span className="text-xs">Tour</span>
           </button>
-          {!presentationMode ? (
-            <button aria-label="Notifications" className="rounded-xl border border-slate-300 bg-white p-2">
-              <Bell className="h-4 w-4 text-slate-700" />
-            </button>
-          ) : null}
-          {!presentationMode ? (
-            <div className="hidden items-center gap-3 rounded-xl border border-slate-300 bg-white px-3 py-2 md:flex">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#1c2a44] text-xs font-semibold text-white">
-                {user.initials}
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-slate-900">{user.name}</p>
-                <p className="text-xs text-slate-500">{user.role}</p>
-              </div>
-            </div>
-          ) : null}
+          <Link href="/settings" className="ml-1 hidden items-center gap-2 rounded-xl px-2 py-1 hover:bg-[#eceef2] md:flex">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ink-1)] text-xs font-semibold text-white">{initials(settings.userName)}</span>
+            <span className="hidden leading-tight xl:block">
+              <span className="block text-[13px] font-semibold text-[var(--ink-1)]">{settings.userName}</span>
+              <span className="block text-[11px] text-[var(--ink-3)]">{settings.userRole}</span>
+            </span>
+          </Link>
         </div>
       </div>
     </header>

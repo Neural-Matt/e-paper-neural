@@ -1,34 +1,64 @@
 "use client";
 
-import { createContext, ReactNode, useContext, useMemo, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import { createContext, ReactNode, useCallback, useContext, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
+
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 
 interface ToastItem {
   id: number;
   message: string;
+  tone: "success" | "error";
+  action?: ToastAction;
 }
 
-const ToastContext = createContext<{ pushToast: (message: string) => void } | null>(null);
+interface ToastApi {
+  pushToast: (message: string, options?: { action?: ToastAction; tone?: "success" | "error" }) => void;
+}
+
+const ToastContext = createContext<ToastApi | null>(null);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const pushToast = (message: string) => {
-    const item = { id: Date.now(), message };
-    setToasts((prev) => [...prev, item]);
-    setTimeout(() => setToasts((prev) => prev.filter((toast) => toast.id !== item.id)), 2800);
-  };
+  const dismiss = useCallback((id: number) => setToasts((prev) => prev.filter((toast) => toast.id !== id)), []);
 
-  const value = useMemo(() => ({ pushToast }), []);
+  const pushToast = useCallback<ToastApi["pushToast"]>(
+    (message, options) => {
+      const item: ToastItem = { id: Date.now() + Math.random(), message, tone: options?.tone ?? "success", action: options?.action };
+      setToasts((prev) => [...prev.slice(-3), item]);
+      setTimeout(() => dismiss(item.id), options?.action ? 6000 : 3200);
+    },
+    [dismiss],
+  );
+
+  const value = useMemo(() => ({ pushToast }), [pushToast]);
 
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed bottom-4 right-4 z-[60] space-y-2">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-[80] flex flex-col items-end gap-2" aria-live="polite">
         {toasts.map((toast) => (
-          <div key={toast.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-lg animate-in slide-in-from-bottom-4 fade-in duration-200">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            <span>{toast.message}</span>
+          <div
+            key={toast.id}
+            className="rise pointer-events-auto flex items-center gap-3 rounded-xl bg-[var(--ink-1)] py-2.5 pl-3.5 pr-2.5 text-sm text-white shadow-xl"
+          >
+            {toast.tone === "error" ? <AlertTriangle className="h-4 w-4 text-amber-300" /> : <CheckCircle2 className="h-4 w-4 text-emerald-400" />}
+            <span className="max-w-xs">{toast.message}</span>
+            {toast.action ? (
+              <button
+                className="rounded-md px-2 py-1 text-xs font-semibold text-indigo-300 hover:bg-white/10"
+                onClick={() => {
+                  toast.action?.onClick();
+                  dismiss(toast.id);
+                }}
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
           </div>
         ))}
       </div>

@@ -76,6 +76,9 @@ export interface DecisionItem {
   businessArea: string;
   deadline: string;
   impact: string;
+  status?: "Pending" | "Approved" | "Deferred" | "Delegated";
+  outcomeNote?: string;
+  decidedAt?: string;
 }
 
 export interface ActionItem {
@@ -274,6 +277,33 @@ export interface DemoDataBundle {
   charts: Record<string, unknown>;
 }
 
+export interface AiConfig {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}
+
+export interface WorkspaceSettings {
+  organisationName: string;
+  userName: string;
+  userRole: string;
+  currency: string;
+  ai: AiConfig;
+}
+
+export type CollectionKey =
+  | "tasks"
+  | "actions"
+  | "projects"
+  | "opportunities"
+  | "kpis"
+  | "financeMetrics"
+  | "financeLedger"
+  | "receivables"
+  | "operationMetrics"
+  | "dataSources"
+  | "decisions";
+
 export interface TitanAnswer {
   intent: string;
   answer: string;
@@ -284,4 +314,5 @@ export interface TitanAnswer {
   recommendedNextAction?: string;
   factualSummary: string;
   narrativeSource: "Local Engine" | "AI Narrative";
+  followUps?: string[];
 }

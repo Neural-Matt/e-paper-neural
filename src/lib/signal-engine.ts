@@ -1,5 +1,13 @@
 import { DemoDataBundle, Signal } from "@/data/types";
 import { daysBetween, isPastDate, isStale, parseDate, withinDays } from "@/lib/date";
+import { formatMoney, lowerIsBetter } from "@/lib/metrics";
+
+function fmtKpi(unit: "currency" | "percent" | "count" | undefined, value: number | undefined) {
+  if (value === undefined) return "n/a";
+  if (unit === "currency") return formatMoney(value);
+  if (unit === "percent") return `${value}%`;
+  return value.toLocaleString();
+}
 
 function baseSignal(input: Omit<Signal, "detectedDate">): Signal {
   return {
@@ -244,7 +252,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "Projects",
           severity: "High",
           title: `Budget overrun on ${project.name}`,
-          description: `Budget spent ${project.budgetSpent} exceeds budget ${project.budget}.`,
+          description: `Spent ${formatMoney(project.budgetSpent)} against a budget of ${formatMoney(project.budget)}.`,
           whyItMatters: "Budget overruns reduce available capacity for strategic initiatives.",
           owner: project.owner,
           department: project.department,
@@ -267,7 +275,9 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
     const hasActual = typeof kpi.actual === "number";
     const actual = hasActual ? kpi.actual : undefined;
     const target = hasTarget ? kpi.target : undefined;
-    const variance = actual !== undefined && target !== undefined ? actual - target : undefined;
+    // Positive variance always means "better than target", including lower-is-better KPIs such as overdue counts.
+    const sign = lowerIsBetter(kpi.label) ? -1 : 1;
+    const variance = actual !== undefined && target !== undefined ? (actual - target) * sign : undefined;
 
     if (actual !== undefined && target !== undefined && variance !== undefined && variance < 0) {
       signals.push(
@@ -277,7 +287,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "KPI",
           severity: Math.abs(variance!) >= 10 ? "High" : "Medium",
           title: `KPI below target: ${kpi.label}`,
-          description: `Actual ${actual} vs target ${target}.`,
+          description: `${kpi.label} at ${fmtKpi(kpi.unit, actual)} against a target of ${fmtKpi(kpi.unit, target)}.`,
           whyItMatters: "Below-target KPI performance indicates execution and growth risk.",
           owner: kpi.owner ?? "KPI Owner",
           department: kpi.department ?? "Unknown",
@@ -302,7 +312,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "KPI",
           severity: "Positive",
           title: `KPI outperforming target: ${kpi.label}`,
-          description: `Actual ${actual} exceeds target ${target}.`,
+          description: `${kpi.label} at ${fmtKpi(kpi.unit, actual)}, ahead of the ${fmtKpi(kpi.unit, target)} target.`,
           whyItMatters: "Outperformance indicates repeatable tactics and capacity upside.",
           owner: kpi.owner ?? "KPI Owner",
           department: kpi.department ?? "Unknown",
@@ -319,7 +329,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
       );
     }
 
-    if (actual !== undefined && typeof kpi.previousActual === "number" && actual < kpi.previousActual) {
+    if (actual !== undefined && typeof kpi.previousActual === "number" && (actual - kpi.previousActual) * sign < 0) {
       signals.push(
         baseSignal({
           id: `kpi-negative-trend-${kpi.id}`,
@@ -327,7 +337,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "KPI",
           severity: "Medium",
           title: `Negative trend on ${kpi.label}`,
-          description: `Current value ${actual} is below previous ${kpi.previousActual}.`,
+          description: `${kpi.label} moved the wrong way: ${fmtKpi(kpi.unit, kpi.previousActual)} to ${fmtKpi(kpi.unit, actual)}.`,
           whyItMatters: "Trend deterioration often precedes larger performance misses.",
           owner: kpi.owner ?? "KPI Owner",
           department: kpi.department ?? "Unknown",
@@ -343,7 +353,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
       );
     }
 
-    if (actual !== undefined && typeof kpi.previousActual === "number" && actual > kpi.previousActual) {
+    if (actual !== undefined && typeof kpi.previousActual === "number" && (actual - kpi.previousActual) * sign > 0) {
       signals.push(
         baseSignal({
           id: `kpi-positive-trend-${kpi.id}`,
@@ -351,7 +361,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "KPI",
           severity: "Positive",
           title: `Positive trend on ${kpi.label}`,
-          description: `Current value ${actual} is above previous ${kpi.previousActual}.`,
+          description: `${kpi.label} improved: ${fmtKpi(kpi.unit, kpi.previousActual)} to ${fmtKpi(kpi.unit, actual)}.`,
           whyItMatters: "Trend improvement reinforces confidence in current operating cadence.",
           owner: kpi.owner ?? "KPI Owner",
           department: kpi.department ?? "Unknown",
@@ -555,7 +565,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "Finance",
           severity: "High",
           title: `Cost above budget: ${line.category}`,
-          description: `Actual ${line.actual} exceeds budget ${line.budget}.`,
+          description: `Spent ${formatMoney(line.actual)} against a ${formatMoney(line.budget)} budget (+${Math.round(((line.actual - line.budget) / line.budget) * 100)}%).`,
           whyItMatters: "Cost overruns compress cash runway and strategic flexibility.",
           owner: line.owner,
           department: line.department,
@@ -583,7 +593,7 @@ export function generateSignals(data: DemoDataBundle): Signal[] {
           category: "Finance",
           severity: receivable.amount > 300000 ? "High" : "Medium",
           title: `Overdue receivable: ${receivable.account}`,
-          description: `Receivable of ${receivable.amount} is overdue.`,
+          description: `${formatMoney(receivable.amount)} from ${receivable.account} was due ${receivable.dueDate} and is unpaid.`,
           whyItMatters: "Late collections create cash pressure and forecasting uncertainty.",
           owner: receivable.owner,
           department: "Finance",

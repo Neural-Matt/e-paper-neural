@@ -36,10 +36,11 @@ export function computeDataQualityReport(data: DemoDataBundle): DataQualityRepor
     ?.lastRefreshed;
 
   const warnings: string[] = [];
-  if (missingOwners > 0) warnings.push(`${missingOwners} records are missing owners.`);
-  if (missingDueDates > 0) warnings.push(`${missingDueDates} records are missing due dates.`);
-  if (staleRecords > 0) warnings.push(`${staleRecords} records are stale and may reduce confidence.`);
-  if (failedSources > 0) warnings.push(`${failedSources} source systems are currently in failed state.`);
+  const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  if (missingOwners > 0) warnings.push(`${n(missingOwners, "record is", "records are")} missing an owner.`);
+  if (missingDueDates > 0) warnings.push(`${n(missingDueDates, "record is", "records are")} missing a due date.`);
+  if (staleRecords > 0) warnings.push(`${n(staleRecords, "record is", "records are")} stale and may reduce confidence.`);
+  if (failedSources > 0) warnings.push(`${n(failedSources, "source system is", "source systems are")} failing.`);
   if (duplicateWarnings > 0) warnings.push("Potential duplicate actions detected.");
 
   return {

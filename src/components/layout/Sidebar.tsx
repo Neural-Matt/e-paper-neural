@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
-import { navItems } from "@/components/layout/navigation";
+import { PanelLeftClose, PanelLeftOpen, Sparkles, X } from "lucide-react";
+import { navGroups } from "@/components/layout/navigation";
 import { cn } from "@/lib/utils";
-import { useUiPreferences } from "@/state/ui-preferences";
+import { useDemoStore } from "@/state/demo-store";
+import { useAi } from "@/state/use-ai";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -14,98 +15,126 @@ interface SidebarProps {
   setMobileOpen: (value: boolean) => void;
 }
 
-export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }: SidebarProps) {
+function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { presentationMode } = useUiPreferences();
-  const visibleItems = presentationMode
-    ? navItems.filter((item) => ["/", "/daily-brief", "/ask-titan", "/action-centre", "/data-sources"].includes(item.href))
-    : navItems;
+  const { data, storyPack, reviewedSignalIds } = useDemoStore();
+  const openActions = data.actions.filter((a) => a.status === "Overdue" || a.status === "Blocked").length;
+  const unreviewed = storyPack.topFiveStories.filter((s) => !reviewedSignalIds.includes(s.id)).length;
+  const badges: Record<string, number> = { "/action-centre": openActions, "/": unreviewed };
 
+  return (
+    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      {navGroups.map((group) => (
+        <div key={group.label}>
+          {!collapsed ? <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">{group.label}</p> : null}
+          <div className="space-y-0.5">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href;
+              const badge = badges[item.href];
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={onNavigate}
+                  title={collapsed ? item.label : undefined}
+                  className={cn(
+                    "group flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium",
+                    active ? "bg-white/10 text-white" : "text-slate-400 hover:bg-white/5 hover:text-slate-100",
+                  )}
+                >
+                  <Icon className={cn("h-4 w-4 shrink-0", active ? "text-indigo-300" : "")} />
+                  {!collapsed ? <span className="flex-1">{item.label}</span> : null}
+                  {!collapsed && badge ? (
+                    <span className="rounded-full bg-white/10 px-1.5 text-[10px] font-semibold text-slate-200">{badge}</span>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function AiStatus({ collapsed }: { collapsed: boolean }) {
+  const ai = useAi();
+  if (collapsed) {
+    return (
+      <div className="flex justify-center pb-4" title={ai.label}>
+        <span className={cn("h-2 w-2 rounded-full", ai.enabled ? "bg-emerald-400" : "bg-slate-500")} />
+      </div>
+    );
+  }
+  return (
+    <Link href="/settings#ai" className="mx-3 mb-4 block rounded-xl border border-white/10 bg-white/5 p-3 hover:bg-white/10">
+      <div className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+        <Sparkles className="h-3.5 w-3.5 text-indigo-300" />
+        {ai.enabled ? "AI connected" : "Local intelligence"}
+        <span className={cn("ml-auto h-2 w-2 rounded-full", ai.enabled ? "bg-emerald-400" : "bg-slate-500")} />
+      </div>
+      <p className="mt-1 truncate text-[11px] text-slate-400">{ai.enabled ? ai.label : "Connect DeepSeek, Ollama or any model"}</p>
+    </Link>
+  );
+}
+
+function Brand({ collapsed }: { collapsed: boolean }) {
+  const { data } = useDemoStore();
+  return (
+    <div className={cn("flex items-center gap-2.5", collapsed && "justify-center")}>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 text-sm font-bold text-white">T</span>
+      {!collapsed ? (
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-white">Titan Brief</p>
+          <p className="truncate text-[11px] text-slate-400">{data.organisationName}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function Sidebar({ collapsed, setCollapsed, mobileOpen, setMobileOpen }: SidebarProps) {
   return (
     <>
       <aside
         className={cn(
-          "hidden h-screen border-r border-slate-800 bg-[#0f1727] text-slate-100 md:flex md:flex-col",
-          collapsed ? "md:w-20" : "md:w-72",
+          "sticky top-0 hidden h-screen shrink-0 flex-col bg-[var(--sidebar)] md:flex",
+          collapsed ? "md:w-[68px]" : "md:w-60",
         )}
       >
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-4">
-          <div className={cn("min-w-0", collapsed && "hidden")}>
-            <p className="font-serif text-xl text-[#f6f2e7]">Titan Brief</p>
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Executive Intelligence</p>
-            <p className="mt-1 text-[10px] uppercase tracking-[0.14em] text-slate-500">Demonstration data</p>
-          </div>
+        <div className={cn("flex items-center justify-between px-4 py-4", collapsed && "flex-col gap-3 px-2")}>
+          <Brand collapsed={collapsed} />
           <button
-            aria-label="Collapse sidebar"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setCollapsed(!collapsed)}
-            className="rounded-lg border border-slate-700 p-2 text-slate-200 hover:bg-slate-800"
+            className="rounded-md p-1.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"
           >
             {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
           </button>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {visibleItems.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
-                  active ? "bg-slate-100 text-slate-900" : "text-slate-300 hover:bg-slate-800 hover:text-white",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {!collapsed ? <span>{item.label}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
+        <NavList collapsed={collapsed} />
+        <AiStatus collapsed={collapsed} />
       </aside>
 
       <div
-        className={cn(
-          "fixed inset-0 z-40 bg-slate-900/50 transition md:hidden",
-          mobileOpen ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0",
-        )}
+        className={cn("fixed inset-0 z-40 bg-slate-900/50 transition md:hidden", mobileOpen ? "opacity-100" : "pointer-events-none opacity-0")}
         onClick={() => setMobileOpen(false)}
       />
       <aside
         className={cn(
-          "fixed left-0 top-0 z-50 flex h-screen w-72 flex-col border-r border-slate-800 bg-[#0f1727] text-slate-100 transition-transform md:hidden",
+          "fixed left-0 top-0 z-50 flex h-screen w-64 flex-col bg-[var(--sidebar)] transition-transform md:hidden",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-4">
-          <div>
-            <p className="font-serif text-xl">Titan Brief</p>
-            <p className="text-xs uppercase tracking-[0.14em] text-slate-400">Executive Intelligence</p>
-          </div>
-          <button onClick={() => setMobileOpen(false)} className="rounded-lg border border-slate-700 p-2">
+        <div className="flex items-center justify-between px-4 py-4">
+          <Brand collapsed={false} />
+          <button aria-label="Close navigation" onClick={() => setMobileOpen(false)} className="rounded-md p-1.5 text-slate-400 hover:bg-white/10">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
-          {visibleItems.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition",
-                  active ? "bg-slate-100 text-slate-900" : "text-slate-300 hover:bg-slate-800 hover:text-white",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        <NavList collapsed={false} onNavigate={() => setMobileOpen(false)} />
+        <AiStatus collapsed={false} />
       </aside>
     </>
   );

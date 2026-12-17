@@ -15,7 +15,29 @@ function toRecord(signal: Signal): Record<string, string> {
   };
 }
 
+const followUpsByIntent: Record<string, string[]> = {
+  overdue_work: ["Who owns the most overdue work?", "What is blocked right now?", "What are the top risks today?"],
+  blocked_work: ["Which projects are behind schedule?", "What decisions are outstanding?", "What is overdue?"],
+  project_health: ["Which project has the worst variance?", "What is blocked right now?", "Where are costs above budget?"],
+  kpi_performance: ["Which metrics are furthest below target?", "What changed this week?", "What wins did we see?"],
+  commercial_pipeline: ["Which deals are past their close date?", "What is our weighted forecast?", "What decisions are outstanding?"],
+  stalled_opportunities: ["Which deals are past their close date?", "What is our weighted forecast?", "Who owns the stalled deals?"],
+  financial_exceptions: ["Which receivables are overdue?", "Where are costs above budget?", "What is our cash position?"],
+  decisions_required: ["What are the top risks today?", "What is overdue?", "What wins did we see?"],
+  department_performance: ["What is blocked right now?", "Which departments have stale data?", "What are the top risks today?"],
+  data_freshness: ["Which sources are failing?", "What are the top risks today?", "What is overdue?"],
+  recent_wins: ["What are the top risks today?", "What changed this week?", "Which projects are on track?"],
+  what_changed: ["What are the top risks today?", "What wins did we see?", "What decisions are outstanding?"],
+  person_focus: ["What is overdue?", "What decisions are outstanding?", "What are the top risks today?"],
+  top_risks: ["What should I do first today?", "What decisions are outstanding?", "What is overdue?"],
+};
+
 export function answerExecutiveQuestion(question: string, data: DemoDataBundle, signals: Signal[]): TitanAnswer {
+  const answer = answerCore(question, data, signals);
+  return { ...answer, followUps: answer.followUps ?? followUpsByIntent[answer.intent] ?? followUpsByIntent.top_risks };
+}
+
+function answerCore(question: string, data: DemoDataBundle, signals: Signal[]): TitanAnswer {
   const q = question.toLowerCase();
   const ranked = rankSignals(signals);
   const storyPack = buildStoryPack(ranked, data.decisions, data.actions);
@@ -25,15 +47,54 @@ export function answerExecutiveQuestion(question: string, data: DemoDataBundle, 
     { intent: "blocked_work", keywords: ["blocked", "stuck", "dependency"] },
     { intent: "project_health", keywords: ["project", "schedule", "milestone"] },
     { intent: "kpi_performance", keywords: ["kpi", "performance", "target", "trend"] },
-    { intent: "commercial_pipeline", keywords: ["pipeline", "commercial", "opportunit"] },
+    { intent: "commercial_pipeline", keywords: ["pipeline", "commercial", "opportunit", "deal", "forecast", "close date"] },
     { intent: "stalled_opportunities", keywords: ["stalled", "inactive", "stage"] },
-    { intent: "financial_exceptions", keywords: ["cost", "budget", "cash", "receivable", "finance"] },
+    { intent: "financial_exceptions", keywords: ["cost", "budget", "cash", "receivable", "finance", "spend", "money"] },
     { intent: "decisions_required", keywords: ["decision", "approve", "outstanding"] },
-    { intent: "department_performance", keywords: ["department", "team", "operations"] },
     { intent: "data_freshness", keywords: ["stale", "fresh", "source", "updated"] },
-    { intent: "top_risks", keywords: ["risk", "top", "critical"] },
+    { intent: "department_performance", keywords: ["department", "team", "operations"] },
+    { intent: "top_risks", keywords: ["risk", "top", "critical", "first", "priorit", "focus"] },
     { intent: "recent_wins", keywords: ["win", "working", "momentum", "positive"] },
   ];
+
+  const names = Array.from(new Set([...data.users.map((u) => u.name), ...data.departments.map((d) => d.owner)]));
+  const person = names.find((name) => q.includes(name.toLowerCase()) || q.includes(name.split(" ")[0].toLowerCase()));
+  if (person) {
+    const owned = data.actions.filter((a) => a.owner === person && a.status !== "Completed");
+    const theirSignals = ranked.filter((s) => s.owner === person && s.severity !== "Positive");
+    const late = owned.filter((a) => a.status === "Overdue" || a.status === "Blocked").length;
+    return {
+      intent: "person_focus",
+      answer: `${person} owns ${owned.length} open actions (${late} overdue or blocked) and ${theirSignals.length} active risk signals. Most pressing: ${theirSignals[0]?.title ?? owned[0]?.title ?? "nothing urgent"}.`,
+      relevantNumber: String(owned.length),
+      supportingRecords: [
+        ...owned.slice(0, 5).map((a) => ({ Item: a.title, Type: "Action", Status: a.status, Due: a.dueDate })),
+        ...theirSignals.slice(0, 5).map((s) => ({ Item: s.title, Type: "Signal", Status: s.severity, Due: "" })),
+      ],
+      sources: ["Action Register", "Signal Engine"],
+      confidenceScore: 90,
+      recommendedNextAction: theirSignals[0]?.recommendedAction,
+      factualSummary: `${person}: ${owned.length} open actions, ${late} stuck, ${theirSignals.length} risk signals.`,
+      narrativeSource: "Local Engine",
+    };
+  }
+
+  if (/(chang|\bnew\b|this week|since)/.test(q)) {
+    const recent = ranked.filter((s) => s.severity === "Positive" || s.type.toLowerCase().includes("moved") || s.type.toLowerCase().includes("trend")).slice(0, 4);
+    const risks = ranked.filter((s) => s.severity === "Critical" || s.severity === "High").slice(0, 4);
+    const items = [...risks, ...recent];
+    return {
+      intent: "what_changed",
+      answer: `${risks.length} high-severity issues surfaced and ${recent.length} positive movements were detected. Leading change: ${risks[0]?.title ?? recent[0]?.title ?? "no material change"}.`,
+      relevantNumber: String(items.length),
+      supportingRecords: items.map(toRecord),
+      sources: ["Signal Engine"],
+      confidenceScore: 84,
+      recommendedNextAction: risks[0]?.recommendedAction,
+      factualSummary: `Changes: ${risks.map((r) => r.title).join("; ")}. Positive: ${recent.map((r) => r.title).join("; ")}.`,
+      narrativeSource: "Local Engine",
+    };
+  }
 
   const detectedIntent = intents.find((intent) => intent.keywords.some((keyword) => q.includes(keyword)))?.intent ?? "top_risks";
 
