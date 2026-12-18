@@ -8,6 +8,17 @@ export interface User {
   role: string;
   initials: string;
   department: string;
+  /** Used for calendar invites and email reminders. */
+  email?: string;
+}
+
+/** Link between a work item and the calendar event created for it. */
+export interface CalendarLink {
+  provider: "google" | "microsoft";
+  eventId: string;
+  /** Fingerprint of the fields last pushed, so edits re-sync and unchanged items do not. */
+  hash: string;
+  syncedAt: string;
 }
 
 export interface Department {
@@ -28,6 +39,7 @@ export interface TaskItem {
   createdAt: string;
   relatedRecordId?: string;
   source: string;
+  calendar?: CalendarLink;
 }
 
 export interface KPI {
@@ -95,6 +107,7 @@ export interface ActionItem {
   updatedAt?: string;
   createdAt?: string;
   relatedRecordId?: string;
+  calendar?: CalendarLink;
 }
 
 export interface ProjectItem {
@@ -283,15 +296,44 @@ export interface AiConfig {
   apiKey: string;
 }
 
+export interface CalendarSettings {
+  provider: "none" | "google" | "microsoft";
+  /** OAuth client IDs; NEXT_PUBLIC_GOOGLE_CLIENT_ID / NEXT_PUBLIC_MS_CLIENT_ID are used when blank. */
+  googleClientId: string;
+  microsoftClientId: string;
+  /** Push new and changed actions to the calendar automatically. */
+  autoSync: boolean;
+  /** Invite the owner (by email) so the item lands in their own calendar. */
+  inviteOwners: boolean;
+  /** Who connected, for display. */
+  account: string;
+}
+
+export interface NotificationSettings {
+  /** Desktop notifications while Titan is open in a tab. */
+  browser: boolean;
+  /** Daily email digest to each owner (needs RESEND_API_KEY on the server). */
+  email: boolean;
+  /** "Due soon" window, in days. */
+  dueSoonDays: number;
+}
+
 export interface WorkspaceSettings {
   organisationName: string;
   userName: string;
   userRole: string;
   currency: string;
+  /** The signed-in user's email, for their own reminders. */
+  userEmail: string;
   ai: AiConfig;
+  calendar: CalendarSettings;
+  notifications: NotificationSettings;
+  /** Setup checklist dismissed on the Command Centre. */
+  setupDismissed: boolean;
 }
 
 export type CollectionKey =
+  | "users"
   | "tasks"
   | "actions"
   | "projects"

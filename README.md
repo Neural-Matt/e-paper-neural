@@ -18,16 +18,16 @@ No other services are needed. Everything works offline with the built-in local i
 
 | Route | Purpose |
 | --- | --- |
-| `/` Command Centre | Morning brief with "do these today", live company health score, KPI tiles, ranked priorities, decisions waiting, revenue and health trends |
+| `/` Command Centre | Today strip (overdue, due soon, decisions, new risks), setup checklist, morning brief, commitments to close, risks to act on, decisions, business pulse |
 | `/daily-brief` | Editorial edition of the brief: print/PDF, copy, email, mark reviewed |
 | `/ask-titan` | Chat over your live data: local answers instantly, AI narrative when connected, follow-up suggestions, "make it an action" |
-| `/action-centre` | All commitments: plain-English quick add, one-tap filters, tick to complete, click a status to cycle it, decision log |
+| `/action-centre` | All commitments grouped by due date (overdue, today, next 7 days, later): plain-English quick add, tick to complete, remind, add to calendar, decision log |
 | `/projects` | Schedule position vs plan, blockers, full editor |
 | `/commercial` | Pipeline attention list (advance stage, reforecast), table and board views |
 | `/finance` | Receivables to chase or mark paid, exceptions, budget lines, charts |
 | `/operations` | Team filter, click-to-update metrics, computed watchlist |
 | `/data-sources` | CSV import with column auto-mapping, templates, source freshness, data manager for every collection, JSON backup |
-| `/settings` | Profile, AI model connection, backup, restore and reset |
+| `/settings` | Profile, people and emails, calendar connection, reminders, AI model, backup, restore and reset |
 
 ## Low-effort workflow
 
@@ -43,6 +43,31 @@ No other services are needed. Everything works offline with the built-in local i
 - **Every collection is editable** from schema-driven forms and tables, with CSV import and export.
 
 All data persists in the browser's local storage. Settings → Reset demo data restores the seed.
+
+## Calendar sync
+
+Every action and task has a **calendar button**:
+- **No setup:** "Google Calendar" or "Outlook" opens a pre-filled event, including the owner as a guest, or **Download .ics** for any calendar app. The Action Centre's **Calendar** menu exports every open item at once.
+- **Connected (one click after setup):** Settings → Calendar → Connect Google Calendar or Outlook. Titan then:
+  - creates an all-day event on each due date with a reminder at 09:00 the day before
+  - invites the owner by email, so it lands in *their* calendar (add emails under Settings → People)
+  - auto-syncs new actions and changes (date, owner, completion); completed items are marked ✓ and their reminders removed
+
+Setup needs a free OAuth client ID. Settings has step-by-step instructions, or set `NEXT_PUBLIC_GOOGLE_CLIENT_ID` / `NEXT_PUBLIC_MS_CLIENT_ID` in Vercel so nobody has to paste one.
+- **Google:** enable the Calendar API, create an OAuth client of type *Web application*, and add your site URL (for example `https://your-app.vercel.app`) as an authorised JavaScript origin. While the consent screen is in "Testing", add your users as test users.
+- **Microsoft:** create an app registration with a *Single-page application* redirect URI of `https://your-app.vercel.app/auth-redirect.html`, plus the delegated permissions `Calendars.ReadWrite` and `User.Read`.
+
+Sign-in happens in the browser. Tokens never touch the server. A Google browser session lasts an hour, after which Titan asks you to reconnect.
+
+## Reminders and notifications
+
+Titan tracks every action and task that is **overdue and still open**, or **due within your window** (1–7 days, default 2):
+- **Bell and Command Centre:** the "Due" tab in the bell, the Today strip, and the *Commitments to close* card. Each has one-click close, remind and calendar buttons.
+- **Desktop alerts:** Settings → Reminders. Alerts show while Titan is open in a tab, once per item per day, checked every 15 minutes.
+- **Email:** with `RESEND_API_KEY` set (free at resend.com), **Send reminders now** and the optional **daily digest** email each owner their own overdue and due-soon list. Without it, the ✉ Remind button opens a pre-written email in your mail app.
+- **When Titan is closed,** synced calendar events carry their own reminders on every device.
+
+The email endpoint (`/api/notify`) only renders its fixed reminder template, caps recipients, and can be limited to your domains with `NOTIFY_ALLOWED_DOMAINS`, so a public deployment can't be used to send arbitrary mail.
 
 ## Connecting an AI model (optional, free options work)
 
@@ -86,7 +111,7 @@ Requests go through `/api/ai` (`src/app/api/ai/route.ts`), so keys set in the en
 - `npx tsc --noEmit`
 - `npm run lint`
 - `npm run build`
-- A browser end-to-end pass (41 checks) covered every page, every quick action, CSV import, the palette parser, and AI connection, brief, answers, capture and fallback against a mock OpenAI-compatible server.
+- Browser end-to-end passes (41 + 23 checks) covered every page, every quick action, CSV import, the palette parser, AI (against a mock OpenAI-compatible server), calendar sync (stubbed Google OAuth and API), .ics export, desktop alerts, and email reminders (against a mock Resend endpoint).
 
 ## Known limitations
 

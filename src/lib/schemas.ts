@@ -33,6 +33,19 @@ const nowStamp = () => localStamp();
 const priority = ["Low", "Medium", "High", "Critical"];
 
 export const schemas: Record<CollectionKey, CollectionSchema> = {
+  users: {
+    key: "users",
+    label: "People",
+    singular: "person",
+    titleField: "name",
+    fields: [
+      { key: "name", label: "Name", type: "text", required: true, list: true },
+      { key: "email", label: "Email", type: "text", list: true, placeholder: "name@company.com" },
+      { key: "role", label: "Role", type: "text", list: true, half: true },
+      { key: "department", label: "Department", type: "department", list: true, half: true },
+    ],
+    defaults: () => ({ role: "", email: "" }),
+  },
   actions: {
     key: "actions",
     label: "Actions",
@@ -224,6 +237,16 @@ export function normalizeRecord(collection: CollectionKey, record: Record<string
   const num = (k: string) => (r[k] === "" || r[k] === undefined || r[k] === null ? undefined : Number(r[k]));
 
   switch (collection) {
+    case "users":
+      r.initials = String(r.name ?? "")
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((part) => part[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+      r.email = String(r.email ?? "").trim().toLowerCase();
+      break;
     case "tasks":
       r.updatedAt = stamp;
       r.createdAt ??= stamp;

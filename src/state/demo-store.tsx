@@ -52,8 +52,23 @@ export const defaultSettings: WorkspaceSettings = {
   userName: seedUsers[0].name,
   userRole: seedUsers[0].role,
   currency: "ZMW",
+  userEmail: "",
   ai: { baseUrl: "", model: "", apiKey: "" },
+  calendar: { provider: "none", googleClientId: "", microsoftClientId: "", autoSync: true, inviteOwners: true, account: "" },
+  notifications: { browser: false, email: false, dueSoonDays: 2 },
+  setupDismissed: false,
 };
+
+/** Merge stored settings over defaults one level deep, so new nested options get their defaults. */
+function mergeSettings(stored: Partial<WorkspaceSettings>): WorkspaceSettings {
+  return {
+    ...defaultSettings,
+    ...stored,
+    ai: { ...defaultSettings.ai, ...(stored.ai ?? {}) },
+    calendar: { ...defaultSettings.calendar, ...(stored.calendar ?? {}) },
+    notifications: { ...defaultSettings.notifications, ...(stored.notifications ?? {}) },
+  };
+}
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -88,7 +103,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     // Hydrating from browser storage has to happen after mount; this is the intended one-time sync.
     /* eslint-disable react-hooks/set-state-in-effect */
     setData(!stored && Array.isArray(legacyActions) ? { ...base, actions: legacyActions } : base);
-    setSettings({ ...defaultSettings, ...readJson<Partial<WorkspaceSettings>>(SETTINGS_KEY, {}) });
+    setSettings(mergeSettings(readJson<Partial<WorkspaceSettings>>(SETTINGS_KEY, {})));
     setReviewed(readJson<string[]>(REVIEWED_KEY, []));
     setLastGeneratedAt(window.localStorage.getItem(LAST_GENERATED_KEY) ?? new Date().toISOString());
     setHydrated(true);

@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { Inter, Newsreader } from "next/font/google";
 import { AppShell } from "@/components/layout/AppShell";
 import { ToastProvider } from "@/components/ui/Toast";
+import { CalendarProvider } from "@/state/calendar";
 import { DemoStoreProvider } from "@/state/demo-store";
+import { RemindersProvider } from "@/state/reminders";
 import { UiPreferencesProvider } from "@/state/ui-preferences";
 import "./globals.css";
 
@@ -33,7 +35,11 @@ export default function RootLayout({
         <ToastProvider>
           <UiPreferencesProvider>
             <DemoStoreProvider>
-              <AppShell>{children}</AppShell>
+              <CalendarProvider>
+                <RemindersProvider>
+                  <AppShell>{children}</AppShell>
+                </RemindersProvider>
+              </CalendarProvider>
             </DemoStoreProvider>
           </UiPreferencesProvider>
         </ToastProvider>

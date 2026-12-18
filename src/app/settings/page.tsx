@@ -3,6 +3,8 @@
 import { localDate } from "@/lib/date";
 import { useState } from "react";
 import { CheckCircle2, Download, Eye, EyeOff, Loader2, RotateCcw, Sparkles, Upload, XCircle } from "lucide-react";
+import { RecordTable } from "@/components/data/RecordTable";
+import { CalendarSettingsCard, NotificationSettingsCard } from "@/components/settings/IntegrationSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { AiConfig, DemoDataBundle } from "@/data/types";
@@ -55,17 +57,33 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <PageHeader title="Settings" description="Personalise the brief, connect an AI model, and manage your workspace data." />
+      <PageHeader title="Settings" description="Set up your team, calendar, reminders and AI. Everything saves as you go." />
 
-      <section className="card card-pad">
+      <nav className="no-print sticky top-[61px] z-20 -mx-1 flex gap-1 overflow-x-auto rounded-xl border border-[var(--line)] bg-white/90 p-1 backdrop-blur" aria-label="Settings sections">
+        {[
+          ["#profile", "Profile"],
+          ["#people", "People"],
+          ["#calendar", "Calendar"],
+          ["#notifications", "Reminders"],
+          ["#ai", "AI model"],
+          ["#workspace", "Data"],
+        ].map(([href, label]) => (
+          <a key={href} href={href} className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink-1)]">
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      <section id="profile" className="card card-pad scroll-mt-28">
         <h3 className="text-sm font-semibold">Profile</h3>
         <p className="text-xs text-[var(--ink-3)]">Used in greetings, ownership defaults and the brief header. Changes save as you type.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {(
             [
               ["organisationName", "Organisation"],
               ["userName", "Your name"],
               ["userRole", "Your role"],
+              ["userEmail", "Your email (for your own reminders)"],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="block">
@@ -76,7 +94,19 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section id="ai" className="card card-pad scroll-mt-20">
+      <section id="people" className="scroll-mt-28">
+        <RecordTable
+          collection="users"
+          title="People"
+          description="Owners Titan can assign work to. Add emails so calendar invites and reminders reach them."
+        />
+      </section>
+
+      <CalendarSettingsCard />
+
+      <NotificationSettingsCard />
+
+      <section id="ai" className="card card-pad scroll-mt-28">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="flex items-center gap-1.5 text-sm font-semibold">
@@ -184,7 +214,7 @@ export default function SettingsPage() {
         </p>
       </section>
 
-      <section className="card card-pad">
+      <section id="workspace" className="card card-pad scroll-mt-28">
         <h3 className="text-sm font-semibold">Workspace</h3>
         <p className="text-xs text-[var(--ink-3)]">
           Your data is saved in this browser: {data.actions.length} actions, {data.projects.length} projects, {data.opportunities.length} deals.

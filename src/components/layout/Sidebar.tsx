@@ -7,6 +7,7 @@ import { navGroups } from "@/components/layout/navigation";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/state/demo-store";
 import { useAi } from "@/state/use-ai";
+import { useReminders } from "@/state/reminders";
 
 interface SidebarProps {
   collapsed: boolean;
@@ -17,8 +18,9 @@ interface SidebarProps {
 
 function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { data, storyPack, reviewedSignalIds } = useDemoStore();
-  const openActions = data.actions.filter((a) => a.status === "Overdue" || a.status === "Blocked").length;
+  const { storyPack, reviewedSignalIds } = useDemoStore();
+  const { count: needsClosing } = useReminders();
+  const openActions = needsClosing;
   const unreviewed = storyPack.topFiveStories.filter((s) => !reviewedSignalIds.includes(s.id)).length;
   const badges: Record<string, number> = { "/action-centre": openActions, "/": unreviewed };
 
@@ -46,7 +48,12 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                   <Icon className={cn("h-4 w-4 shrink-0", active ? "text-indigo-300" : "")} />
                   {!collapsed ? <span className="flex-1">{item.label}</span> : null}
                   {!collapsed && badge ? (
-                    <span className="rounded-full bg-white/10 px-1.5 text-[10px] font-semibold text-slate-200">{badge}</span>
+                    <span
+                      title={item.href === "/action-centre" ? "Overdue or due soon" : "New risks to review"}
+                      className={cn("rounded-full px-1.5 text-[10px] font-semibold", item.href === "/action-centre" ? "bg-[var(--critical)] text-white" : "bg-white/10 text-slate-200")}
+                    >
+                      {badge}
+                    </span>
                   ) : null}
                 </Link>
               );

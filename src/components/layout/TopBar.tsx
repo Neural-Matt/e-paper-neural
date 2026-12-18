@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Command, Menu, Presentation, Sparkles } from "lucide-react";
+import { Bell, Command, Menu, Plus, Presentation, Sparkles } from "lucide-react";
+import { ReminderRow } from "@/components/experience/Commitments";
+import { useReminders } from "@/state/reminders";
 import { usePathname } from "next/navigation";
 import { pageTitles } from "@/components/layout/navigation";
 import { SeverityDot } from "@/components/ui/SignalBits";
@@ -24,6 +26,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { rankedSignals, reviewedSignalIds, settings, markSignalsReviewed } = useDemoStore();
   const { presentationMode, setPresentationMode, startGuidedDemo, openPalette } = useUiPreferences();
   const [bellOpen, setBellOpen] = useState(false);
+  const reminders = useReminders();
+  const [bellTab, setBellTab] = useState<"tasks" | "risks">("tasks");
   const bellRef = useRef<HTMLDivElement>(null);
 
   const alerts = rankedSignals.filter((s) => (s.severity === "Critical" || s.severity === "High") && !reviewedSignalIds.includes(s.id)).slice(0, 8);
@@ -62,42 +66,74 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
         </button>
 
         <div className="no-print flex items-center gap-1">
+          <button className="btn btn-primary btn-sm mr-1 hidden sm:inline-flex" onClick={() => openPalette()} title="Add an action, decision or metric update (Ctrl+K)">
+            <Plus className="h-3.5 w-3.5" /> New
+          </button>
           <div className="relative" ref={bellRef}>
             <button aria-label="Alerts" className="btn btn-ghost relative p-2" onClick={() => setBellOpen((v) => !v)}>
               <Bell className="h-4 w-4" />
-              {alerts.length ? (
+              {alerts.length + reminders.count ? (
                 <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--critical)] px-1 text-[9px] font-bold text-white">
-                  {alerts.length}
+                  {alerts.length + reminders.count}
                 </span>
               ) : null}
             </button>
             {bellOpen ? (
-              <div className="rise absolute right-0 z-50 mt-2 w-80 overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-xl">
+              <div className="rise absolute right-0 z-50 mt-2 w-[22rem] overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-xl">
                 <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2">
                   <p className="text-sm font-semibold">Needs your attention</p>
-                  {alerts.length ? (
-                    <button className="text-xs font-medium text-[var(--accent)]" onClick={() => markSignalsReviewed(alerts.map((a) => a.id))}>
-                      Mark all seen
+                  <div className="seg">
+                    <button data-active={bellTab === "tasks"} onClick={() => setBellTab("tasks")}>
+                      Due {reminders.count}
                     </button>
-                  ) : null}
+                    <button data-active={bellTab === "risks"} onClick={() => setBellTab("risks")}>
+                      Risks {alerts.length}
+                    </button>
+                  </div>
                 </div>
-                <div className="max-h-80 overflow-y-auto">
-                  {alerts.length === 0 ? <p className="p-4 text-sm text-[var(--ink-3)]">You&apos;re all caught up.</p> : null}
-                  {alerts.map((alert) => (
-                    <Link
-                      key={alert.id}
-                      href={`/?story=${alert.id}`}
-                      onClick={() => setBellOpen(false)}
-                      className="flex gap-2 border-b border-[var(--line)] px-3 py-2.5 last:border-0 hover:bg-[var(--surface-2)]"
-                    >
-                      <SeverityDot severity={alert.severity} className="mt-1.5" />
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[var(--ink-1)]">{alert.title}</p>
-                        <p className="text-xs text-[var(--ink-3)]">{alert.owner} · {alert.category}</p>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+                {bellTab === "tasks" ? (
+                  <>
+                    <ul className="max-h-80 overflow-y-auto">
+                      {[...reminders.overdue, ...reminders.dueSoon].slice(0, 10).map((item) => (
+                        <ReminderRow key={item.key} item={item} showActions={false} />
+                      ))}
+                      {reminders.count === 0 ? <li className="p-4 text-sm text-[var(--ink-3)]">Nothing overdue or due soon.</li> : null}
+                    </ul>
+                    <div className="flex items-center justify-between border-t border-[var(--line)] px-3 py-2 text-xs">
+                      <Link href="/action-centre?status=Stuck" onClick={() => setBellOpen(false)} className="font-medium text-[var(--accent)]">
+                        Open overdue list
+                      </Link>
+                      <Link href="/settings#notifications" onClick={() => setBellOpen(false)} className="text-[var(--ink-3)] hover:text-[var(--ink-1)]">
+                        {reminders.permission === "granted" && settings.notifications.browser ? "Desktop alerts on" : "Turn on desktop alerts"}
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="max-h-80 overflow-y-auto">
+                      {alerts.length === 0 ? <p className="p-4 text-sm text-[var(--ink-3)]">You&apos;re all caught up.</p> : null}
+                      {alerts.map((alert) => (
+                        <Link
+                          key={alert.id}
+                          href={`/?story=${alert.id}`}
+                          onClick={() => setBellOpen(false)}
+                          className="flex gap-2 border-b border-[var(--line)] px-3 py-2.5 last:border-0 hover:bg-[var(--surface-2)]"
+                        >
+                          <SeverityDot severity={alert.severity} className="mt-1.5" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium text-[var(--ink-1)]">{alert.title}</p>
+                            <p className="text-xs text-[var(--ink-3)]">{alert.owner} · {alert.category}</p>
+                          </div>
+                        </Link>
+                      ))}
+                    </div>
+                    {alerts.length ? (
+                      <button className="w-full border-t border-[var(--line)] px-3 py-2 text-left text-xs font-medium text-[var(--accent)]" onClick={() => markSignalsReviewed(alerts.map((a) => a.id))}>
+                        Mark all seen
+                      </button>
+                    ) : null}
+                  </>
+                )}
               </div>
             ) : null}
           </div>
