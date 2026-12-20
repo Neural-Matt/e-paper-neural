@@ -2,12 +2,12 @@
 
 This file records what was changed in Titan Brief, why, how it was tested, and what is still open.
 
-- **Branch:** `redesign/ai-command-centre`, pushed to GitHub. It is **not merged into `main`** yet.
+- **Branch:** `redesign/ai-command-centre`, **merged into `main` on 20 December 2026** and deployed to Production on Vercel.
 - **Commits:**
   - `f2b9876` Redesign Titan Brief as an AI-powered command centre
   - `fce749f` Add calendar sync, due/overdue reminders and a more intuitive home
-- **Size:** 80 files changed, about 7,400 lines added and 2,300 removed, compared with `main`.
-- **Deployment:** the repo is linked to Vercel. Pushing to the branch makes a Preview deployment. Merging into `main` deploys to Production.
+- **Size:** 80 files changed, about 7,400 lines added and 2,300 removed, compared with the previous `main` (`f897326`).
+- **Deployment:** the repo is linked to Vercel. Pushing to a branch makes a Preview deployment, and every push to `main` deploys to Production.
 
 ---
 
@@ -140,12 +140,11 @@ The whole app and every page were reviewed and screenshotted in Chrome. The main
 
 ## 6. Still to do
 
-1. **Decide whether to merge into `main`.** Merging deploys to Production on Vercel. Until then, the changes are only on the branch and its Preview site.
-2. **Add optional keys in Vercel**, so these features work for everyone with no setup:
+1. **Add optional keys in Vercel**, so these features work for everyone with no setup:
    - AI: `AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY` (for example, a DeepSeek key)
    - Calendar: `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_MS_CLIENT_ID`
    - Email: `RESEND_API_KEY`, `NOTIFY_FROM`, and optionally `NOTIFY_ALLOWED_DOMAINS`
-3. **Test with real accounts:** a real AI key, a real Google or Microsoft calendar connection, and a real Resend email.
-4. **Known limitations** (not addressed in this work):
+2. **Test with real accounts:** a real AI key, a real Google or Microsoft calendar connection, and a real Resend email.
+3. **Known limitations** (not addressed in this work):
    - There is no backend database or login. Data lives in each user's browser; use the JSON backup to move it.
    - Without an AI model, Ask Titan matches questions to known topics rather than understanding open-ended questions.
