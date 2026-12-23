@@ -33,7 +33,7 @@ export async function createOrganisation(db: Database, input: { setupCode: strin
 
 const rank = { none: 0, own: 1, department: 2, all: 3 };
 /** Nobody may hand out more access than they hold themselves. */
-function assertGrantable(actor: Actor, target: PermissionSet) {
+export function assertGrantable(actor: Actor, target: PermissionSet) {
   const wider = Object.entries(target.resources).some(([resource, access]) => {
     const mine = actor.permissions.resources[resource as keyof PermissionSet["resources"]];
     return rank[access!.read] > rank[mine?.read ?? "none"] || rank[access!.write] > rank[mine?.write ?? "none"];
@@ -49,6 +49,7 @@ export async function invite(db: Database, actor: Actor, input: { email: string;
     const [role] = await tx.query<{ permissions: PermissionSet }>("select permissions from role where key = $1", [input.role]);
     if (!role) throw new AppError(400, "Unknown role.");
     assertGrantable(actor, role.permissions);
+    if (input.orgUnitId && !(await tx.query("select 1 from org_unit where id = $1", [input.orgUnitId])).length) throw new AppError(400, "Unknown department.");
     const [taken] = await tx.query("select 1 from membership where status <> 'removed' and (lower(email) = $1 or lower(display_name) = lower($2))", [email, input.name]);
     if (taken) throw new AppError(409, "Someone with that name or email is already a member.", "exists");
     // A new invitation replaces any earlier one for the same address.
