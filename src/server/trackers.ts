@@ -81,12 +81,13 @@ async function writeRows(tx: Tx, actor: Actor, t: Pick<Tracker, "id" | "fields" 
   const byId = new Map(existing.map((r) => [r.id, r])), byKey = new Map<string, string>();
   for (const r of existing) { const k = keyOf(r.data); if (k) byKey.set(k, r.id); }
   const seen = new Set<string>();
-  // Columns the file does not contain keep the values they had.
-  const supplied = (row: RowInput, typed: Row) => Object.fromEntries(Object.entries(typed).filter(([k]) => k in row.data));
   const ready = rows.map((row, i) => {
     const errors: string[] = [];
-    const typed = Object.fromEntries(inputs.filter((f) => f.key in row.data || !row.id).map((f) => { const { value, error } = cleanValue(f, row.data[f.key]); if (error) errors.push(error); return [f.key, value]; }));
     let target = row.id ? byId.get(row.id) : undefined;
+    const keyField = t.key_field && t.key_field in row.data ? inputs.find((f) => f.key === t.key_field) : undefined;
+    const matched = keyField && !row.id ? byKey.get(String(cleanValue(keyField, row.data[keyField.key]).value ?? "").trim().toLowerCase()) : undefined;
+    // An existing row already has its other columns, so only a new row needs all of them.
+    const typed = Object.fromEntries(inputs.filter((f) => f.key in row.data || !(row.id || matched)).map((f) => { const { value, error } = cleanValue(f, row.data[f.key]); if (error) errors.push(error); return [f.key, value]; }));
     if (row.id && !target) errors.push("This row no longer exists.");
     const data = { ...target?.data, ...typed } as Row, k = keyOf(data);
     if (k) {
@@ -95,7 +96,7 @@ async function writeRows(tx: Tx, actor: Actor, t: Pick<Tracker, "id" | "fields" 
       const other = byKey.get(k);
       if (other && other !== target?.id) {
         if (row.id) errors.push(`Another row already uses "${k}".`);
-        else { target = byId.get(other); Object.assign(data, target!.data, supplied(row, typed)); }
+        else { target = byId.get(other); Object.assign(data, target!.data, typed); }
       }
     }
     if (target && row.version !== undefined && target.version !== row.version) throw new AppError(409, "Someone else changed this row. Reload to see the latest version.", "conflict");

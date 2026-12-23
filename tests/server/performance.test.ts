@@ -51,6 +51,8 @@ describe("Scenario E: an imported tracker feeds a live figure", () => {
     expect(rows).toHaveLength(3); expect(rows[0].data).toMatchObject({ invoiced: 1000, paid: 1000, left: 0 });
     expect((await rowHistory(db, ceo, id, rows[0].id))[0]).toMatchObject({ action: "changed", actor: "carol", changes: expect.arrayContaining([{ field: "Paid", from: 250, to: 1000 }]) });
     await expect(saveRows(db, ceo, id, [{ id: rows[0].id, version: 1, data: { paid: 1 } }])).rejects.toMatchObject({ code: "conflict" });
+    // "Client" is required, but a file that only updates another column by key does not need the rest.
+    await expect(saveRows(db, ceo, id, [{ data: { paid: 5 } }])).rejects.toMatchObject({ code: "row_errors" });
     await deleteRows(db, ceo, id, [rows[2].id]); expect((await opened(ceo, id)).rows).toHaveLength(2);
     await deleteRows(db, ceo, id, [rows[2].id], true); expect((await opened(ceo, id)).rows).toHaveLength(3);
   });

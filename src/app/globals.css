@@ -252,3 +252,33 @@ body {
     break-inside: avoid;
   }
 }
+
+/* Printing trackers and client reports: print the whole table, not just what fits on screen. */
+.print-only {
+  display: none;
+}
+
+@media print {
+  .print-only {
+    display: block !important;
+  }
+  .overflow-x-auto {
+    overflow: visible !important;
+  }
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+  .print-table th,
+  .print-table td {
+    border: 1px solid var(--line-strong);
+    padding: 3px 5px;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .print-table tr {
+    break-inside: avoid;
+  }
+}

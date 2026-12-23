@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rate, type Rating } from "@/lib/rating";
 import type { Database, Tx } from "./db";
 import { lineOf, notify } from "./notify";
 import { scopeFor } from "./permissions";
@@ -9,17 +10,14 @@ import { measureSchema, measureTracker, openTracker, today } from "./trackers";
 
 const id = z.string().min(1).max(100);
 export const kpiSchema = z.object({
-  id: id.optional(), name: z.string().trim().min(1, "Name the KPI.").max(150), definition: z.string().trim().max(2000).default(""), formula: z.string().trim().max(1000).default(""), unit: z.string().trim().max(20).default(""), source: z.string().trim().max(300).default(""),
+  id: id.optional(), version: z.number().int().optional(), name: z.string().trim().min(1, "Name the KPI.").max(150), definition: z.string().trim().max(2000).default(""), formula: z.string().trim().max(1000).default(""), unit: z.string().trim().max(20).default(""), source: z.string().trim().max(300).default(""),
   ownerId: id.nullable().default(null), department: z.string().trim().max(200).default(""), validatorId: id.nullable().default(null), frequency: z.enum(["daily", "weekly", "monthly", "quarterly", "annual"]),
   direction: z.enum(["higher", "lower"]), target: z.number(), amber: z.number(), weight: z.number().positive().max(1000).default(1), trackerId: id.nullable().default(null), trackerMeasure: measureSchema.nullable().default(null), active: z.boolean().default(true),
 }).refine((k) => (k.direction === "higher" ? k.amber <= k.target : k.amber >= k.target), "The amber limit must be on the worse side of the target.")
   .refine((k) => !k.trackerId === !k.trackerMeasure, "Choose what to measure in the tracker.").refine((k) => !k.validatorId || k.validatorId !== k.ownerId, "The owner cannot validate their own figures.");
 
-export interface Kpi { id: string; name: string; definition: string; formula: string; unit: string; source: string; owner_id: string | null; department: string | null; validator_id: string | null; frequency: string; direction: "higher" | "lower"; target: number; amber: number; weight: number; tracker_id: string | null; tracker_measure: z.infer<typeof measureSchema> | null; active: boolean }
-export type Rating = "green" | "amber" | "red";
-
-export const rate = (value: number, k: { direction: "higher" | "lower"; target: number; amber: number }): Rating =>
-  k.direction === "higher" ? (value >= k.target ? "green" : value >= k.amber ? "amber" : "red") : value <= k.target ? "green" : value <= k.amber ? "amber" : "red";
+export interface Kpi { id: string; name: string; definition: string; formula: string; unit: string; source: string; owner_id: string | null; department: string | null; validator_id: string | null; frequency: string; direction: "higher" | "lower"; target: number; amber: number; weight: number; tracker_id: string | null; tracker_measure: z.infer<typeof measureSchema> | null; active: boolean; version: number }
+export { rate, type Rating };
 
 /** Percentage of target reached, from 0 to 100. Null where the target makes a percentage meaningless. */
 export function achievement(value: number, k: { direction: "higher" | "lower"; target: number }): number | null {
@@ -43,6 +41,12 @@ const reads = (actor: Actor) => scopeFor(actor.permissions, "kpis", "read");
 const writes = (actor: Actor) => scopeFor(actor.permissions, "kpis", "write");
 const canSee = (actor: Actor, k: Pick<Kpi, "owner_id" | "department" | "validator_id">) => k.owner_id === actor.membershipId || k.validator_id === actor.membershipId || inScope(actor, reads(actor), k);
 
+/** Stored JSON comes back with its keys in another order, so the parts are compared one by one. */
+const sameMeasure = (a: Kpi["tracker_measure"], b: Kpi["tracker_measure"]) => {
+  const parts = (m: Kpi["tracker_measure"]) => JSON.stringify([m?.measure, m?.field, (m?.filters ?? []).map((f) => [f.field, f.op, f.value])]);
+  return parts(a) === parts(b);
+};
+
 export function saveKpi(db: Database, actor: Actor, input: z.infer<typeof kpiSchema>) {
   return withTenant(db, actor, async (tx) => {
     const next = { owner_id: input.ownerId, department: input.department || null };
@@ -50,13 +54,15 @@ export function saveKpi(db: Database, actor: Actor, input: z.infer<typeof kpiSch
     const people = [...new Set([input.ownerId, input.validatorId].filter((v): v is string => Boolean(v)))];
     if (people.length && (await tx.query("select 1 from membership where id = any($1::text[]) and status = 'active'", [people])).length !== people.length) throw new AppError(400, "Choose active members only.");
     // A KPI publishes a figure from the tracker, so only someone who can open the tracker may connect it.
-    if (input.trackerId) await openTracker(tx, actor, input.trackerId, "view");
+    const [linked] = input.id ? await tx.query<Pick<Kpi, "tracker_id" | "tracker_measure">>("select tracker_id, tracker_measure from kpi where id = $1", [input.id]) : [];
+    if (input.trackerId && !(linked?.tracker_id === input.trackerId && sameMeasure(linked.tracker_measure, input.trackerMeasure))) await openTracker(tx, actor, input.trackerId, "view");
     const values = [input.name, input.definition, input.formula, input.unit, input.source, input.ownerId, next.department, input.validatorId, input.frequency, input.direction, input.target, input.amber, input.weight, input.trackerId, input.trackerMeasure && JSON.stringify(input.trackerMeasure), input.active];
     if (input.id) {
       const [old] = await tx.query<Kpi>("select * from kpi where id = $1 for update", [input.id]);
       if (!old || !canSee(actor, old)) throw new AppError(404, "KPI not found.", "not_found");
       if (!inScope(actor, writes(actor), old)) throw new AppError(403, "You cannot change this KPI.", "forbidden");
-      await tx.query("update kpi set name = $2, definition = $3, formula = $4, unit = $5, source = $6, owner_id = $7, department = $8, validator_id = $9, frequency = $10, direction = $11, target = $12, amber = $13, weight = $14, tracker_id = $15, tracker_measure = $16::jsonb, active = $17 where id = $1", [input.id, ...values]);
+      if (input.version !== undefined && old.version !== input.version) throw new AppError(409, "Someone else changed this KPI. Reload to see the latest version.", "conflict");
+      await tx.query("update kpi set name = $2, definition = $3, formula = $4, unit = $5, source = $6, owner_id = $7, department = $8, validator_id = $9, frequency = $10, direction = $11, target = $12, amber = $13, weight = $14, tracker_id = $15, tracker_measure = $16::jsonb, active = $17, version = version + 1 where id = $1", [input.id, ...values]);
       return { id: input.id };
     }
     const [row] = await tx.query<{ id: string }>("insert into kpi(tenant_id, created_by, name, definition, formula, unit, source, owner_id, department, validator_id, frequency, direction, target, amber, weight, tracker_id, tracker_measure, active) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18) returning id", [actor.tenantId, actor.membershipId, ...values]);
@@ -127,10 +133,10 @@ export function listKpis(db: Database, actor: Actor) {
 }
 
 export const scorecardSchema = z.object({
-  id: id.optional(), name: z.string().trim().min(1, "Name the scorecard.").max(150), subject: z.enum(["individual", "team", "department", "project", "client", "company"]), department: z.string().trim().max(200).default(""), memberId: id.nullable().default(null),
+  id: id.optional(), version: z.number().int().optional(), name: z.string().trim().min(1, "Name the scorecard.").max(150), subject: z.enum(["individual", "team", "department", "project", "client", "company"]), department: z.string().trim().max(200).default(""), memberId: id.nullable().default(null),
   items: z.array(z.object({ kpiId: id, weight: z.number().positive().max(1000) })).min(1, "Add at least one KPI.").max(100), isHealth: z.boolean().default(false),
 }).refine((s) => !s.isHealth || s.subject === "company", "Company health needs a company scorecard.");
-type Card = { id: string; name: string; subject: string; department: string | null; member_id: string | null; items: Array<{ kpiId: string; weight: number }>; is_health: boolean };
+type Card = { id: string; version: number; name: string; subject: string; department: string | null; member_id: string | null; items: Array<{ kpiId: string; weight: number }>; is_health: boolean };
 
 export function saveScorecard(db: Database, actor: Actor, input: z.infer<typeof scorecardSchema>) {
   return withTenant(db, actor, async (tx) => {
@@ -138,13 +144,15 @@ export function saveScorecard(db: Database, actor: Actor, input: z.infer<typeof 
     if (!inScope(actor, writes(actor), target)) throw new AppError(403, "You can only manage scorecards for your own department.", "forbidden");
     if (input.isHealth && writes(actor) !== "all") throw new AppError(403, "Only someone who manages all performance data can set company health.", "forbidden");
     const seen = new Set((await visibleKpis(tx, actor)).map((k) => k.id));
-    if (input.items.some((i) => !seen.has(i.kpiId))) throw new AppError(404, "KPI not found.", "not_found");
+    const [before] = input.id ? await tx.query<Card>("select * from scorecard where id = $1", [input.id]) : [];
+    if (input.items.some((i) => !seen.has(i.kpiId) && !before?.items.some((x) => x.kpiId === i.kpiId))) throw new AppError(404, "KPI not found.", "not_found");
     if (input.isHealth) await tx.query("update scorecard set is_health = false where is_health and id is distinct from $1", [input.id ?? null]);
     const values = [input.name, input.subject, target.department, input.subject === "individual" ? input.memberId : null, JSON.stringify(input.items), input.isHealth];
     if (input.id) {
       const [old] = await tx.query<Card>("select * from scorecard where id = $1", [input.id]);
       if (!old || !inScope(actor, writes(actor), { owner_id: null, department: old.department })) throw new AppError(404, "Scorecard not found.", "not_found");
-      await tx.query("update scorecard set name = $2, subject = $3, department = $4, member_id = $5, items = $6::jsonb, is_health = $7 where id = $1", [input.id, ...values]);
+      if (input.version !== undefined && old.version !== input.version) throw new AppError(409, "Someone else changed this scorecard. Reload to see the latest version.", "conflict");
+      await tx.query("update scorecard set version = version + 1, name = $2, subject = $3, department = $4, member_id = $5, items = $6::jsonb, is_health = $7 where id = $1", [input.id, ...values]);
       return { id: input.id };
     }
     const [row] = await tx.query<{ id: string }>("insert into scorecard(tenant_id, created_by, name, subject, department, member_id, items, is_health) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) returning id", [actor.tenantId, actor.membershipId, ...values]);
@@ -173,7 +181,7 @@ export function listScorecards(db: Database, actor: Actor) {
     const by = new Map(kpis.map((k) => [k.id, k]));
     return cards.map((c) => {
       const live = c.items.filter((i) => by.get(i.kpiId)?.active);
-      return { id: c.id, name: c.name, subject: c.subject, department: c.department, memberId: c.member_id, member: c.member, isHealth: c.is_health, ...score(live, now), items: live.map((i) => ({ ...i, name: by.get(i.kpiId)!.name, unit: by.get(i.kpiId)!.unit, target: by.get(i.kpiId)!.target, ...now.get(i.kpiId)! })), can: inScope(actor, writes(actor), { owner_id: null, department: c.department }) };
+      return { id: c.id, version: c.version, name: c.name, subject: c.subject, department: c.department, memberId: c.member_id, member: c.member, isHealth: c.is_health, ...score(live, now), items: live.map((i) => ({ ...i, name: by.get(i.kpiId)!.name, unit: by.get(i.kpiId)!.unit, target: by.get(i.kpiId)!.target, ...now.get(i.kpiId)! })), can: inScope(actor, writes(actor), { owner_id: null, department: c.department }) };
     });
   });
 }
