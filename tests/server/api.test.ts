@@ -155,3 +155,12 @@ describe("outbound address checks", () => {
     vi.stubEnv("NODE_ENV", "test");
   });
 });
+
+describe("sign-in limits", () => {
+  it("stops guessing at one account, however it is typed, without blocking others", async () => {
+    const tries: number[] = [];
+    for (let i = 0; i < 11; i++) tries.push((await signIn(i % 2 ? "Target@example.test" : "target@example.test", "wrong-password-1")).status);
+    expect(tries).toEqual([...Array(10).fill(401), 429]);
+    expect((await signIn("someone-else@example.test", "wrong-password-1")).status).toBe(401);
+  });
+});

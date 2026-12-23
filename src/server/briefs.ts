@@ -26,8 +26,8 @@ export async function compose(db: Database, reader: Actor, wanted: string[], dep
   return {
     day: all.day, previous: previous?.day ?? null, health: department ? null : all.health, news: news.slice(0, 20), resolved: resolved.slice(0, 20), insights: insights.slice(0, 5), missing: all.missing, department, index: index.slice(0, 1000),
     summary: [
-      critical.length ? `${critical.length} critical ${critical.length === 1 ? "item needs" : "items need"} attention. Most pressing: ${critical[0].title}.` : serious.length ? `Nothing is critical. ${serious.length} ${serious.length === 1 ? "item needs" : "items need"} watching.` : "Nothing needs your attention in the records you can open.",
-      ...(previous ? [`Since ${previous.day}: ${news.length} new, ${resolved.length} no longer showing.`] : []), ...(insights[0] ? [`${insights[0].title}. ${insights[0].recommend}`] : []), ...(all.missing.length ? [`${all.missing.length} ${all.missing.length === 1 ? "KPI has" : "KPIs have"} no current figure, so this brief is incomplete.`] : []),
+      critical.length ? `${critical.length} critical ${critical.length === 1 ? "item needs" : "items need"} attention. Most pressing: ${critical[0].title} (${critical[0].kind.toLowerCase()}).` : serious.length ? `Nothing is critical. ${serious.length} ${serious.length === 1 ? "item needs" : "items need"} watching.` : "Nothing needs your attention in the records you can open.",
+      ...(previous ? [`Since the brief of ${new Date(`${previous.day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}: ${news.length} new, ${resolved.length} no longer showing.`] : []), ...(insights[0] ? [`${insights[0].title}. ${insights[0].recommend}`] : []), ...(all.missing.length ? [`${all.missing.length} ${all.missing.length === 1 ? "KPI has" : "KPIs have"} no current figure, so this brief is incomplete.`] : []),
     ],
     sections: keys.map((key) => { const list = facts.filter(belongs[key]); return { key, title: briefSections[key], facts: list.slice(0, 12), more: Math.max(0, list.length - 12) }; }).filter((s) => s.facts.length),
   };

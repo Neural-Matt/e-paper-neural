@@ -53,7 +53,7 @@ function CommandCentre() {
     const cash = data.financeMetrics.find((m) => /cash/i.test(m.label));
     return [
       { label: "Weighted pipeline", value: formatMoney(pipeline.weighted), context: `${formatMoney(pipeline.total)} open across ${pipeline.open.length} deals`, href: "/commercial", tone: "neutral" as const },
-      { label: "Projects on track", value: `${onTrack}/${data.projects.length}`, context: `${data.projects.length - onTrack} need attention`, href: "/projects", tone: onTrack / Math.max(data.projects.length, 1) >= 0.7 ? ("positive" as const) : ("warning" as const), delta: `${Math.round((onTrack / Math.max(data.projects.length, 1)) * 100)}%` },
+      data.projects.length ? { label: "Projects on track", value: `${onTrack}/${data.projects.length}`, context: `${data.projects.length - onTrack} need attention`, href: "/projects", tone: onTrack / Math.max(data.projects.length, 1) >= 0.7 ? ("positive" as const) : ("warning" as const), delta: `${Math.round((onTrack / Math.max(data.projects.length, 1)) * 100)}%` } : { label: "Projects on track", value: "—", context: "No projects recorded yet", href: "/projects", tone: "neutral" as const },
       { label: "Stuck commitments", value: String(stuck), context: "Overdue or blocked actions", href: "/action-centre?status=Stuck", tone: stuck ? ("critical" as const) : ("positive" as const), delta: stuck ? "act" : "clear" },
       { label: "Revenue attainment", value: revenue?.value ?? "—", context: revenue?.context, href: "/finance", tone: revenue?.tone, delta: revenue?.delta, direction: revenue?.deltaDirection },
       { label: "Client SLA", value: sla?.value ?? "—", context: sla?.target ? `Target ${sla.target}%` : undefined, href: "/operations", tone: sla?.tone },
