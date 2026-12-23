@@ -13,7 +13,7 @@ tar -xzf "$file" -C "$release" --strip-components=1 --no-same-owner
 install -d -o titan -g titan /var/cache/titan; rm -rf "$release/.next/cache"; ln -s /var/cache/titan "$release/.next/cache"
 if [[ -d "$previous" ]]; then echo "== Backup"; (cd / && runuser -u postgres -- /usr/local/sbin/titan-backup); fi
 echo "== Database changes"
-(cd "$release" && set -a && . /etc/titan/titan.env && set +a && runuser -u titan --preserve-environment -- "$release/bin/node" --conditions=react-server scripts/migrate.mts)
+(cd "$release" && set -a && . /etc/titan/titan.env && set +a && runuser -u titan --preserve-environment -- "$release/bin/node" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --conditions=react-server scripts/migrate.mts)
 echo "== Start"
 use() { ln -sfn "$1" /opt/titan/current.new && mv -T /opt/titan/current.new /opt/titan/current && systemctl restart titan.service; }
 healthy() { for _ in $(seq 40); do curl -fs -m 3 -o /dev/null http://127.0.0.1:3000/sign-in && return 0; sleep 1; done; return 1; }

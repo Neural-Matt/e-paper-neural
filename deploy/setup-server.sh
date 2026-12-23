@@ -19,7 +19,10 @@ if [[ ! -f /swapfile && "$(swapon --show --noheadings | wc -l)" -eq 0 ]]; then
 fi
 
 echo "== Firewall: SSH and web only"
-ufw allow OpenSSH >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable
+# Whatever port SSH uses here stays open, so nobody is locked out.
+ssh_ports="$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' || true)"
+for port in ${ssh_ports:-22}; do ufw allow "$port/tcp" >/dev/null; done
+ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; ufw --force enable
 
 echo "== Account and folders"
 id titan >/dev/null 2>&1 || useradd --system --home-dir /opt/titan --shell /usr/sbin/nologin titan
