@@ -63,6 +63,8 @@ export async function chatCompletion(
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: "POST",
     headers,
+    // A redirect could lead from an allowed address to an internal one.
+    redirect: "error",
     signal: AbortSignal.timeout(options.timeoutMs ?? 45000),
     body: JSON.stringify({
       model: config.model,

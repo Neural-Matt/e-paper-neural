@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { AiConfig } from "@/data/types";
+import { errorResponse } from "@/server/http";
+import { assertPublicUrl, guard } from "@/server/route-guard";
 import { chatCompletion, configLocked, extractJson, resolveAiConfig } from "@/lib/ai-provider";
 
 type Task = "test" | "brief" | "ask" | "capture";
@@ -22,8 +24,13 @@ const PERSONA =
   "Use ONLY the facts in the provided JSON snapshot. Never invent numbers, names or sources. Money is in Zambian Kwacha, written like K1.4M.";
 
 /** Reports whether AI is available from server configuration (no secrets returned). */
-export async function GET() {
-  const env = resolveAiConfig(null);
+export async function GET(request: Request) {
+  let env: ReturnType<typeof resolveAiConfig>;
+  try {
+    env = (await guard(request, "ai")).serverKeys ? resolveAiConfig(null) : null;
+  } catch (error) {
+    return errorResponse(error);
+  }
   return NextResponse.json({
     serverConfigured: Boolean(env),
     model: env?.model ?? null,
@@ -40,7 +47,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const config = resolveAiConfig(body.config);
+  let config: ReturnType<typeof resolveAiConfig>;
+  try {
+    const { serverKeys } = await guard(request, "ai");
+    config = resolveAiConfig(body.config);
+    if (config?.source === "env" && !serverKeys) config = null;
+    if (config?.source === "settings") await assertPublicUrl(config.baseUrl);
+  } catch (error) {
+    return errorResponse(error);
+  }
   if (!config) {
     return NextResponse.json({ ok: false, configured: false, error: "No AI provider configured." });
   }

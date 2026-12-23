@@ -1,4 +1,8 @@
 import { NextResponse } from "next/server";
+import { getDb } from "@/server/db";
+import { errorResponse } from "@/server/http";
+import { guard } from "@/server/route-guard";
+import { Actor, withTenant } from "@/server/tenancy";
 
 /**
  * Email reminders via Resend (https://resend.com, free tier available).
@@ -79,12 +83,25 @@ ${link ? `<p style="margin-top:20px"><a href="${escapeHtml(link)}" style="backgr
   return { subject, html, text };
 }
 
-export async function GET() {
-  return NextResponse.json({ emailConfigured: Boolean(process.env.RESEND_API_KEY), restricted: allowedDomains().length > 0 });
+export async function GET(request: Request) {
+  let serverKeys: boolean;
+  try {
+    ({ serverKeys } = await guard(request, "email"));
+  } catch (error) {
+    return errorResponse(error);
+  }
+  return NextResponse.json({ emailConfigured: serverKeys && Boolean(process.env.RESEND_API_KEY), restricted: allowedDomains().length > 0 });
 }
 
 export async function POST(request: Request) {
-  const key = process.env.RESEND_API_KEY;
+  let actor: Actor | null;
+  let serverKeys: boolean;
+  try {
+    ({ actor, serverKeys } = await guard(request, "email"));
+  } catch (error) {
+    return errorResponse(error);
+  }
+  const key = serverKeys ? process.env.RESEND_API_KEY : undefined;
   if (!key) return NextResponse.json({ ok: false, configured: false, error: "Email is not configured on the server (RESEND_API_KEY)." }, { status: 200 });
 
   let body: { organisation?: string; appUrl?: string; recipients?: Recipient[] };
@@ -97,6 +114,10 @@ export async function POST(request: Request) {
   const domains = allowedDomains();
   const organisation = clip(body.organisation || "Titan Brief", 80);
   const appUrl = clip(body.appUrl, 200);
+  // In shared mode only colleagues can be emailed, whatever addresses the browser sends.
+  const colleagues = actor
+    ? new Set((await withTenant(await getDb(), actor, (tx) => tx.query<{ email: string }>("select lower(email) as email from membership where status = 'active'"))).map((m) => m.email))
+    : null;
   const recipients = (Array.isArray(body.recipients) ? body.recipients : [])
     .slice(0, MAX_RECIPIENTS)
     .map((r) => ({
@@ -110,6 +131,7 @@ export async function POST(request: Request) {
       })),
     }))
     .filter((r) => EMAIL.test(r.email) && r.items.length > 0)
+    .filter((r) => !colleagues || colleagues.has(r.email))
     .filter((r) => !domains.length || domains.includes(r.email.split("@")[1]));
 
   if (!recipients.length) return NextResponse.json({ ok: true, sent: 0, skipped: body.recipients?.length ?? 0 });
