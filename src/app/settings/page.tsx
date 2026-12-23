@@ -1,9 +1,9 @@
 "use client";
 
 import { localDate } from "@/lib/date";
+import Link from "next/link";
 import { useState } from "react";
 import { CheckCircle2, Download, Eye, EyeOff, Loader2, RotateCcw, Sparkles, Upload, XCircle } from "lucide-react";
-import { MembersCard } from "@/components/account/MembersCard";
 import { SecuritySettingsCard } from "@/components/account/SecuritySettingsCard";
 import { SharedWorkspaceCard } from "@/components/account/SharedWorkspaceCard";
 import { RecordTable } from "@/components/data/RecordTable";
@@ -106,7 +106,17 @@ export default function SettingsPage() {
         />
       </section>
 
-      {shared?.member.permissions.capabilities.includes("members.manage") ? <MembersCard /> : null}
+      {shared?.member.permissions.capabilities.includes("members.manage") ? (
+        <section className="card card-pad flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold">Members and invitations</h3>
+            <p className="text-xs text-[var(--ink-3)]">Invite people and manage their access in Administration.</p>
+          </div>
+          <Link href="/administration?tab=members" className="btn">
+            Open Administration
+          </Link>
+        </section>
+      ) : null}
       {shared ? <SecuritySettingsCard /> : null}
       {shared ? <SharedWorkspaceCard /> : null}
 

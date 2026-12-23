@@ -36,16 +36,22 @@ Notes from the code:
 
 | Capability | Meaning in the code |
 | --- | --- |
-| `members.manage` | Checked by `requireCapability` in `src/server/onboarding.ts`. |
-| `roles.manage` | Defined only. No call to check it was found in `src`. |
-| `tenant.manage` | Defined only. No call to check it was found in `src`. |
-| `audit.read` | Defined only. No call to check it was found in `src`. |
+| `members.manage` | Invite, edit, suspend and remove members (`onboarding.ts`, `admin.ts`). |
+| `roles.manage` | Create, change and delete roles (`admin.ts`). |
+| `tenant.manage` | Change organisation settings and departments (`admin.ts`). |
+| `audit.read` | Read the audit log. Record entries appear only for resources the reader can read in full (`admin.ts`). |
 | `decisions.decide` | Checked in `records.ts` when a decision's status changes (see below). |
-| `data.export` | Defined only. No call to check it was found in `src`. |
+| `data.export` | Not enforced yet. |
 | `data.import` | Checked by `requireCapability` in the records import route. |
 | `ai.use` | Checked by `requireCapability` in `src/server/route-guard.ts`. |
 
-The `requireCapability` and `can` checks in the other files were located by search, not read in full.
+## Administration rules
+
+- Nobody can grant, or edit someone who holds, more access than they have themselves.
+- Nobody can change their own role, department or status, or edit their own role. `super_admin` cannot be edited.
+- At least one active person must keep `members.manage`, `roles.manage` and `tenant.manage`. Changes are serialised per organisation so simultaneous requests cannot break this.
+- Names and email addresses in the administration data go only to people with `members.manage`.
+- A role that has ever been used cannot be deleted. A department must be empty of units, people and records first.
 
 ## Default roles against resources
 

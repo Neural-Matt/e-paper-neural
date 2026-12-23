@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { PanelLeftClose, PanelLeftOpen, Sparkles, X } from "lucide-react";
-import { navGroups } from "@/components/layout/navigation";
+import { isVisible, navGroups } from "@/components/layout/navigation";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/state/demo-store";
 import { useAi } from "@/state/use-ai";
@@ -18,7 +18,7 @@ interface SidebarProps {
 
 function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
-  const { storyPack, reviewedSignalIds } = useDemoStore();
+  const { shared, storyPack, reviewedSignalIds } = useDemoStore();
   const { count: needsClosing } = useReminders();
   const openActions = needsClosing;
   const unreviewed = storyPack.topFiveStories.filter((s) => !reviewedSignalIds.includes(s.id)).length;
@@ -30,7 +30,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
         <div key={group.label}>
           {!collapsed ? <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">{group.label}</p> : null}
           <div className="space-y-0.5">
-            {group.items.map((item) => {
+            {group.items.filter((item) => isVisible(item, shared?.member.permissions)).map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href;
               const badge = badges[item.href];

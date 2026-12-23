@@ -16,7 +16,7 @@ import {
   Sparkles,
   Workflow,
 } from "lucide-react";
-import { navItems } from "@/components/layout/navigation";
+import { isVisible, navItems } from "@/components/layout/navigation";
 import { ActionItem, DecisionItem } from "@/data/types";
 import { applyMetricValue } from "@/lib/metric-update";
 import { CaptureResult, parseCapture, people } from "@/lib/quick-capture";
@@ -220,7 +220,7 @@ export function CommandPalette() {
     }
 
     const commands: PaletteItem[] = [
-      ...navItems.map((n) => ({
+      ...navItems.filter((n) => isVisible(n, store.shared?.member.permissions)).map((n) => ({
         id: `nav-${n.href}`,
         group: "Go to",
         label: n.label,
@@ -266,7 +266,7 @@ export function CommandPalette() {
     return list;
     // saveCapture/finish are recreated each render but only read current state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, capture, data, storyPack, rankedSignals, presentationMode, ai.enabled]);
+  }, [query, capture, data, storyPack, rankedSignals, presentationMode, ai.enabled, store.shared]);
 
   if (!paletteOpen) return null;
 

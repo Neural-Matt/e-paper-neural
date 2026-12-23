@@ -121,6 +121,19 @@ describe("audit screen", () => {
     expect(entries[1].changes).toEqual([{ field: "status", from: "Open", to: "Completed" }]);
     expect((await listAudit(db, alice, { kind: "record:actions", limit: 2, before: next! })).entries.map((e) => e.action)).toEqual(["insert"]);
   });
+  it("shows names instead of ids, even for a deleted department", async () => {
+    const { id } = await saveUnit(db, alice, { name: "Pop-up", type: "team", parentId: root });
+    await updateMember(db, alice, { id: emma.membershipId, orgUnitId: id });
+    await updateMember(db, alice, { id: emma.membershipId, orgUnitId: ops });
+    await deleteUnit(db, alice, id);
+    const [last] = (await listAudit(db, alice, { kind: "membership" })).entries;
+    expect(last.changes).toEqual([{ field: "org_unit_id", from: "Pop-up", to: "Contact Centre" }]);
+  });
+  it("gives staff names and emails only to people who manage members", async () => {
+    const { key } = await saveRole(db, alice, { name: "Role keeper", permissions: { ...perms("employee"), capabilities: ["roles.manage"] } });
+    const rita = await addMember(db, alice.tenantId, "rita", key);
+    expect(await getAdmin(db, rita)).toMatchObject({ members: [], invitations: [] });
+  });
   it("hides record types the reader may not see", async () => {
     const p = perms("auditor");
     p.resources.finance = { read: "none", write: "none" };

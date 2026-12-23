@@ -58,7 +58,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
 
         <button
           onClick={() => openPalette()}
-          className="no-print mx-auto flex w-full max-w-md items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-3 py-2 text-left text-sm text-[var(--ink-3)] shadow-sm hover:border-[var(--accent)]"
+          className="no-print mx-auto flex w-full min-w-0 max-w-md items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-white px-3 py-2 text-left text-sm text-[var(--ink-3)] shadow-sm hover:border-[var(--accent)]"
         >
           <Sparkles className="h-4 w-4 text-[var(--accent)]" />
           <span className="flex-1 truncate">Ask, capture an action, or search...</span>
@@ -81,7 +81,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
               ) : null}
             </button>
             {bellOpen ? (
-              <div className="rise absolute right-0 z-50 mt-2 w-[22rem] overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-xl">
+              <div className="rise fixed inset-x-2 top-14 z-50 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[22rem] overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-xl">
                 <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2">
                   <p className="text-sm font-semibold">Needs your attention</p>
                   <div className="seg">

@@ -32,12 +32,15 @@ async function assertAdministratorRemains(tx: Tx) {
 
 export function getAdmin(db: Database, actor: Actor) {
   if (!adminCapabilities.some((c) => can(actor.permissions, c))) throw new AppError(403, "You do not have permission to do this.", "forbidden");
+  // Names and email addresses go only to people who manage members; the other tabs need counts.
+  const people = can(actor.permissions, "members.manage");
   return withTenant(db, actor, async (tx) => ({
     tenant: (await tx.query("select id, name, currency, timezone, require_mfa as \"requireMfa\", coalesce((settings->>'emailDetails')::boolean, false) as \"emailDetails\" from tenant"))[0],
-    members: await tx.query(`select id, display_name as name, email, job_title as "jobTitle", role_key as role, org_unit_id as "orgUnitId", manager_id as "managerId", status from membership where status <> 'removed' order by display_name`),
+    members: !people ? [] : await tx.query(`select id, display_name as name, email, job_title as "jobTitle", role_key as role, org_unit_id as "orgUnitId", manager_id as "managerId", status from membership where status <> 'removed' order by display_name`),
     units: await tx.query(`select o.id, o.name, o.type, o.parent_id as "parentId", (select count(*)::int from membership m where m.org_unit_id = o.id and m.status <> 'removed') as members from org_unit o order by o.name`),
-    roles: await tx.query(`select r.key, r.name, r.permissions, r.is_system as "isSystem", (select count(*)::int from membership m where m.role_key = r.key and m.status <> 'removed') as members from role r order by r.is_system desc, r.name`),
-    invitations: await tx.query(`select id, email, display_name as name, role_key as role, expires_at as "expiresAt" from invitation where accepted_at is null and expires_at > now() order by created_at desc`),
+    roles: await tx.query(`select r.key, r.name, r.permissions, r.is_system as "isSystem",
+      (exists (select 1 from membership m where m.role_key = r.key) or exists (select 1 from invitation i where i.role_key = r.key)) as "inUse", (select count(*)::int from membership m where m.role_key = r.key and m.status <> 'removed') as members from role r order by r.is_system desc, r.name`),
+    invitations: !people ? [] : await tx.query(`select id, email, display_name as name, role_key as role, org_unit_id as "orgUnitId", expires_at as "expiresAt" from invitation where accepted_at is null and expires_at > now() order by created_at desc`),
   }));
 }
 
@@ -215,6 +218,20 @@ const flat = (row: Record<string, unknown> | null) => {
   return { ...rest, ...((data as Record<string, unknown> | undefined) ?? {}) } as Record<string, unknown>;
 };
 
+const references = new Set(["role_key", "org_unit_id", "parent_id", "manager_id", "invited_by"]);
+
+/** Names for the ids and keys stored in log entries, including things that have since been deleted. */
+async function namesFor(tx: Tx, rows: AuditRow[]) {
+  const ids = [...new Set(rows.flatMap((r) => [r.before, r.after]).flatMap((row) => [...references].map((k) => row?.[k])).filter((v): v is string => typeof v === "string"))];
+  if (!ids.length) return new Map<string, string>();
+  const found = await tx.query<{ id: string; name: string }>(
+    `select entity_id as id, before->>'name' as name from audit_log where action = 'delete' and entity in ('org_unit', 'role') and entity_id = any($1::text[])
+     union all select id, name from org_unit where id = any($1::text[])
+     union all select key, name from role where key = any($1::text[])
+     union all select id, display_name from membership where id = any($1::text[])`, [ids]);
+  return new Map(found.map((r) => [r.id, r.name]));
+}
+
 export function listAudit(db: Database, actor: Actor, filter: { before?: number; kind?: string; limit?: number }) {
   requireCapability(actor, "audit.read");
   // The log holds record contents, so it follows the same read rights as the records themselves.
@@ -226,13 +243,15 @@ export function listAudit(db: Database, actor: Actor, filter: { before?: number;
        from audit_log a left join membership m on m.id = a.actor_id
        where (a.entity not like 'record:%' or a.entity = any($1::text[])) and ($2::bigint is null or a.id < $2) and ($3::text is null or a.entity = $3)
        order by a.id desc limit $4`, [readable, filter.before ?? null, filter.kind ?? null, size + 1]);
+    const names = await namesFor(tx, rows);
+    const shown = (field: string, value: unknown) => (references.has(field) && typeof value === "string" ? names.get(value) ?? value : value ?? null);
     const entries = rows.slice(0, size).map(({ before, after, ...row }) => {
       const from = flat(before), to = flat(after);
       const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !noise.has(k) && k !== "id");
       const label = [to, from].map((r) => r.title ?? r.name ?? r.display_name ?? r.label ?? r.account ?? r.category).find((v) => typeof v === "string") ?? row.entityId;
       return {
         ...row, label, action: from.deleted_at == null && to.deleted_at != null ? "delete" : from.deleted_at != null && to.deleted_at === null ? "restore" : row.action,
-        changes: before && after ? fields.filter((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k])).map((field) => ({ field, from: from[field] ?? null, to: to[field] ?? null })) : [],
+        changes: before && after ? fields.filter((k) => JSON.stringify(from[k]) !== JSON.stringify(to[k])).map((field) => ({ field, from: shown(field, from[field]), to: shown(field, to[field]) })) : [],
       };
     });
     return { entries, next: rows.length > size ? Number(rows[size - 1].id) : null };
