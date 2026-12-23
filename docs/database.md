@@ -1,6 +1,6 @@
 # Database
 
-This document describes the schema in `db/migrations/0001_foundation.sql`, the only migration in `db/migrations`. The row-level security and audit behaviour it describes is also set in that file. `src/server/tenancy.ts` and `src/server/records.ts` are referred to where they set the tenant or write rows.
+This document describes the schema in `db/migrations`. The first sections cover `0001_foundation.sql`, including row-level security and audit. [Later tables](#tables-added-after-0001) covers `0002` to `0009`. `src/server/tenancy.ts` and `src/server/records.ts` are referred to where they set the tenant or write rows.
 
 ## Entity relationships
 
@@ -71,7 +71,7 @@ A person's place in one tenant. A user can have one membership per tenant, and a
 - `display_name`, `email`, `job_title` (default empty), `role_key`, `org_unit_id`, `manager_id` (self-reference), `status` (`active`, `suspended` or `removed`, default `active`), `created_at`.
 - Foreign keys: `(tenant_id, role_key)` to `role`; `(tenant_id, org_unit_id)` to `org_unit`; `(tenant_id, manager_id)` to `membership`. A membership cannot be its own manager.
 - Unique indexes:
-  - `(tenant_id, user_id)` where `user_id` is not null. This index does **not** filter on `status`, so a removed membership still holds its user.
+  - `(tenant_id, user_id)` where `user_id` is not null and `status <> 'removed'`.
   - `(tenant_id, lower(display_name))` where `status <> 'removed'`.
   - `(tenant_id, lower(email))` where `status <> 'removed'`.
 
@@ -189,3 +189,178 @@ These triggers apply to every role that uses the table. The migration gives `tit
 Soft deletes of records are changes to `deleted_at`, so they are recorded as `update`, not `delete`.
 
 `audit_row()` is `SECURITY DEFINER` with a fixed `search_path`, so the insert runs as the function owner, not as `titan_app`.
+
+## Tables added after 0001
+
+| Migration | Adds |
+| --- | --- |
+| `0002_administration.sql` | A unique index on unit names (`tenant_id, lower(name)`) and an index for audit entries. No tables. |
+| `0003_accountability.sql` | Commitments, history, issues, numbering. Columns on `org_unit`, `record` and `notification`. |
+| `0004_communication.sql` | Conversations, announcements, regular updates. |
+| `0005_performance.sql` | Trackers, KPIs, scorecards, contracts. |
+| `0006_execution.sql` | Workflows, approvals, delegation. |
+| `0007_knowledge.sql` | Meetings, strategy, files, documents. Version numbers on `kpi` and `scorecard`. |
+| `0008_intelligence.sql` | Briefs, scenarios, connections. |
+| `0009_operations.sql` | Export log and scheduler heartbeat. |
+
+Every table below is keyed by tenant and has row-level security, except `heartbeat`.
+
+New columns: `org_unit.head_id`; `record.participants` (text array, indexed); `notification.category`, `critical`, `private`, `meta`, `acknowledged_at`, `archived_at`, `snoozed_until`.
+
+### Accountability
+
+```mermaid
+erDiagram
+    record ||--o| commitment : "has facts in"
+    membership ||--o{ flag : "reports, owns, escalates"
+```
+
+| Table | Holds |
+| --- | --- |
+| `counter` | The next reference number for each kind. |
+| `commitment` | Server-set facts about an action: reference, state, assigner, dates, approver, contributors, dependencies, recurrence. |
+| `record_event` | The history of an item. Updates and deletes are blocked by trigger. |
+| `flag` | Issues: reference, category, severity, confidential flag, named people, owner, deadlines, status. |
+
+### Communication
+
+```mermaid
+erDiagram
+    conversation ||--o{ conversation_member : "has"
+    conversation ||--o{ message : "contains"
+    message |o--o{ message : "replies to"
+    message ||--o{ message_version : "earlier text"
+    message ||--o{ message_link : "became"
+    message ||--o{ message_bookmark : "saved by"
+    announcement ||--o{ announcement_receipt : "read by"
+    update_template ||--o{ update_entry : "produces"
+    membership ||--o{ update_entry : "writes"
+```
+
+| Table | Holds |
+| --- | --- |
+| `conversation` | Direct, group, channel or record discussion. |
+| `conversation_member` | Who is in it, what they have read. |
+| `message` | Text, mentions, pinned, edited and deleted times. A deleted message keeps its text in the database. |
+| `message_version` | Text before an edit. |
+| `message_link` | Work created from a message. |
+| `message_bookmark` | Saved messages. |
+| `announcement` | Notice, audience, publish and expiry times. |
+| `announcement_receipt` | Read and confirmed times. |
+| `update_template` | What to report, how often, and who must. |
+| `update_entry` | One person's report for one period. |
+
+### Performance and contracts
+
+```mermaid
+erDiagram
+    tracker ||--o{ tracker_access : "shared with"
+    tracker ||--o{ tracker_row : "has"
+    tracker |o--o{ kpi : "may feed"
+    kpi ||--o{ kpi_reading : "has"
+    contract ||--o{ contract_period : "monthly"
+    contract ||--o{ contract_pack : "client copies"
+```
+
+| Table | Holds |
+| --- | --- |
+| `tracker` | Columns, charts, colour rules, audience. |
+| `tracker_access` | Named people and their level. |
+| `tracker_row` | Row data, version, soft delete. |
+| `kpi` | Definition, target, warning limit, owner, validator, frequency. |
+| `kpi_reading` | One figure per KPI and period, with the target at the time. |
+| `scorecard` | Weighted KPIs. One may be marked as company health. |
+| `contract` | Terms, dates, value, obligations, client users. |
+| `contract_period` | Delivery, verification, money and sign-off for a month. |
+| `contract_pack` | A fixed copy shown to a client. |
+
+### Workflows
+
+```mermaid
+erDiagram
+    workflow ||--o{ workflow_run : "starts"
+    workflow_run ||--o{ approval : "needs"
+    membership ||--o{ approval : "decides"
+    membership ||--o{ delegation : "hands over and receives"
+```
+
+| Table | Holds |
+| --- | --- |
+| `workflow` | Questions, trigger, steps and owner. |
+| `workflow_run` | One request, with a copy of the questions and steps. |
+| `approval` | One approver's decision for one step and round. |
+| `delegation` | Hand-over of approvals, with dates and limits. |
+
+### Meetings and strategy
+
+```mermaid
+erDiagram
+    meeting ||--o{ meeting_member : "invites"
+    meeting ||--o{ meeting_outcome : "produces"
+    strategy_item |o--o{ strategy_item : "parent of"
+```
+
+| Table | Holds |
+| --- | --- |
+| `meeting` | Time, agenda, notes, transcript, minutes status. |
+| `meeting_member` | Attendance and transcript consent. |
+| `meeting_outcome` | Decisions and actions, and whether they were carried out. |
+| `strategy_item` | Vision down to milestones, risks and benefits. |
+
+### Documents and files
+
+```mermaid
+erDiagram
+    document ||--o{ document_version : "has"
+    document ||--o{ document_section : "approved text"
+    document ||--o{ document_receipt : "confirmed by"
+```
+
+| Table | Holds |
+| --- | --- |
+| `file` | File name, type, size, SHA-256 and the content (`bytea`). Linked to an item by `collection` and `record_id`, with no foreign key. |
+| `document` | Title, kind, classification, audience, dates. |
+| `document_version` | Text and approval status of each version. |
+| `document_section` | Approved text split at headings, with a search index. |
+| `document_receipt` | Who confirmed reading which version. |
+
+### Briefs, scenarios, connections and operations
+
+```mermaid
+erDiagram
+    brief_schedule ||--o{ brief_edition : "produces"
+    tracker ||--o{ connector : "is fed by"
+    connector ||--o{ connector_run : "log"
+    membership ||--o{ scenario : "owns"
+    membership ||--o{ data_export : "made"
+```
+
+| Table | Holds |
+| --- | --- |
+| `brief_schedule` | When to build a brief, for whom, and its sections. |
+| `brief_edition` | One person's brief for one period. |
+| `scenario` | A what-if model. |
+| `connector` | A data connection. The access key is stored encrypted; the incoming token is stored as a hash. |
+| `connector_run` | The result of each run. |
+| `data_export` | Who exported what, and how many rows. |
+| `heartbeat` | When the scheduler last finished. Holds no organisation data. |
+
+## Grants for the later tables
+
+`titan_app` has `select`, `insert` and `update` on the later tables, with these differences.
+
+| Table | Difference |
+| --- | --- |
+| `record_event`, `message_version`, `message_link`, `data_export` | select and insert only |
+| `message_bookmark` | select, insert, delete |
+| `conversation_member`, `tracker_access`, `scorecard`, `meeting_member`, `document_section`, `scenario`, `connector`, `connector_run` | also delete |
+
+## Audit of the later tables
+
+| Audited | Not audited |
+| --- | --- |
+| `commitment`, `flag`, `announcement`, `update_template`, `tracker`, `tracker_row`, `kpi`, `kpi_reading`, `scorecard`, `contract`, `contract_period`, `contract_pack`, `workflow`, `workflow_run`, `approval`, `delegation`, `meeting_outcome`, `strategy_item`, `brief_schedule`, `data_export` | Messages, conversations, meetings, documents, files, brief editions, scenarios, connections and the other tables not listed |
+
+- For confidential issues, the audit entry leaves out the title, description, people and other details, and has no actor.
+- Meeting notes, document text and file contents are deliberately not in the audit log.
+- `kpi_reading` and `contract_period` entries are filed under the KPI or contract they belong to.

@@ -1,40 +1,89 @@
-# Status and backlog
+# Status, limits and backlog
 
-Status words: **tested** (automated or browser test exists), **partial**, **planned**.
+Status words: **tested** (an automated test or browser test exists and passes), **built** (works, but not covered by a test here), **partial**, **planned**.
+Nothing here is called production-ready yet: it has not run on the real server with real users, and nobody outside the project has reviewed its security.
 
-## Phase 1: Enterprise foundation
+## Phase 1: Foundation
 | Item | Status | Notes |
 |---|---|---|
-| Shared database, migrations | tested | |
-| Accounts, two-step verification | tested | Password-reset email untested with a real provider |
-| Multi-tenancy and isolation (Scenario G) | tested | UI, API, direct ids, forged cookies. AI answers use only records already sent to that member |
-| Roles and record scope | tested | 14 default roles, editable in Administration. `data.export` is not enforced yet |
-| Organisation hierarchy, managers, members | tested | Managed in Administration |
-| Audit trail | tested | Written by database trigger, read in Administration |
-| Background jobs (Scenario I) | tested | Email tested against a stand-in, not a live provider |
-| Persistent notifications | tested | Bell inbox |
-| Browser data migration | tested | |
-| Automated backups, recovery (Scenario K) | planned | Needs the hosted database |
-| Attachments, monitoring | planned | Need storage and monitoring accounts |
+| Accounts, two-step verification, sign-in limits | tested | Password-reset email not tried with a live provider |
+| Separate organisations (Scenario G) | tested | Screens, API, direct addresses, search, Ask Titan |
+| Roles, record access, export permission | tested | Exports are recorded in the audit log. Someone who can see a record can still copy it by hand |
+| Audit trail, administration | tested | |
+| Background work (Scenario I) | tested | |
+| Backups, recovery (Scenario K), health check | see below | `deploy/rehearse.sh` |
 
-## Known limitations
-- Saving an edit form replaces the whole record. If the page refreshed while the form was open, a colleague's change can be overwritten.
-- Department access matches department names. Renaming a unit in Administration updates its records, but text typed differently on a record will not match.
-- Reminders skip weekends but not public holidays.
-- Trend charts stay empty in shared mode until history is recorded.
-- "Confidence" percentages are fixed per rule, not calculated.
-- "Mark refreshed" on data sources changes the label without fetching data.
-- An employee's health score covers only the records they can see.
+## Phase 2: Communication and accountability
+| Item | Status |
+|---|---|
+| Commitments, acknowledgement, deadline requests, evidence | tested |
+| Reminders and escalation (Scenario A) | tested |
+| Messages, message to commitment (Scenario B), announcements | tested |
+| Issues with deadlines (C), confidential reports (J) | tested |
+| Updates and consolidated reports (D) | tested |
+
+## Phase 3: Performance
+| Item | Status |
+|---|---|
+| Trackers, Excel import, dashboards (E) | tested |
+| KPI library, scorecards, contracts, client reports | tested |
+| Command Centre cockpit, department dashboards | tested |
+
+## Phase 4: Execution
+| Item | Status |
+|---|---|
+| Workflows, approvals, delegation (H) | tested |
+| Meetings, strategy, knowledge, search | tested |
+| Files | server tested; uploading through the screen not tested in a browser |
+
+## Phase 5: Intelligence
+| Item | Status | Notes |
+|---|---|---|
+| Linked warnings across departments (F) | tested | Fixed rules, not AI |
+| Ask Titan with sources | tested | The AI part was tested with a stand-in, not a live provider |
+| Automatic briefs, sharing, comparison | tested | |
+| Trends and scenarios | tested | |
+| Data connections: JSON or CSV over HTTPS, webhooks | tested | No live outside system tried |
+| Ready-made connectors (Google, Microsoft, Sage, Salesforce, Ameyo and others) | planned | Each needs the owner's account with that provider |
+
+## Phase 6
+Postponed by the owner on 23 December 2026: plans and licences, load testing, outside security testing.
+
+## Known limits
+**Access and privacy**
+- Department access matches department names. Renaming a department in Administration updates its records, but a name typed differently on a record will not match.
+- People who manage workflows can see every request.
 - Two people in one organisation cannot share a display name.
-- Not load tested. No independent security review.
+- Uploaded files are not scanned for viruses.
+- The older AI brief and quick capture send the AI provider a summary of the records the person can see. Ask Titan sends only what matches the question.
+
+**Workflows and delegation**
+- Delegation covers workflow approvals. It does not cover commitment reviews or decision records.
+- Escalating a late approval tells someone. It does not pass on the authority to approve.
+- An automatic workflow starts once for each row.
+
+**Data**
+- Editing one of the older forms saves the whole record. If a colleague changed it while the form was open, Titan refuses or replaces depending on the screen; check important edits.
+- Charts of past months on the older pages stay empty in a shared workspace.
+- "Mark refreshed" on the old Data page changes only a label. Connections cannot be marked by hand.
+- Text inside PDF and Word files is not searched. Files can be up to 10 MB.
+- Trackers have no recurring submissions of their own. Updates cover part of that need.
+
+**Intelligence**
+- Forecasts are straight-line trends from at least 6 figures. They know nothing of plans or events.
+- A linked warning shows things that happen together. It does not prove that one causes another.
+- Titan checks that an AI answer's sources exist and that its figures appear in them. It cannot check the reasoning.
+
+**Communication**
+- New messages appear within seconds, not instantly. Search opens the conversation, not the message.
+- No Teams, Slack, WhatsApp or phone notifications. Email needs a provider.
+- Non-critical reminders wait until morning, but there is no evening cut-off.
+
+**Scale**
+- Not load tested. One small server has no spare: if it is down, Titan is down.
 
 ## Next
-1. **Finish Phase 1:** backups and recovery test on the hosted database, attachments, monitoring.
-2. **Phase 2, in dependency order:** commitments with acknowledgement and deadline history; configurable escalation (Scenario A); issues and flags with SLAs (Scenarios C, J); inbox and workspace; messaging and message-to-commitment (Scenario B); check-ins (Scenario D).
-3. **Phase 3:** Tracker Studio and Excel import (Scenario E), KPI library, contracts.
-4. **Phase 4:** workflows, approvals, delegation (Scenario H), meetings, strategy, knowledge.
-5. **Phase 5:** permission-aware AI over all modules (Scenario F), scheduled briefs, forecasting, connectors.
-
-**Postponed by the owner (2026-12-23):** Phase 6 (plans and licences, load and security testing).
-
-**Hosting:** a single Linode server (Ubuntu 24.04, app and database together), set up after Phases 2 to 5. Phase 1 backups and the recovery test are part of that work.
+1. Put it on the Linode, with the owner's domain. Try real email.
+2. Invite a small pilot group and fix what they find.
+3. Build the first ready-made connector that the pilot actually needs.
+4. An outside security review before wide use.

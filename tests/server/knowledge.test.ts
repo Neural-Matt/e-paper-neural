@@ -112,6 +112,11 @@ describe("documents, files and search", () => {
     expect(await found(emma, "whistleblow")).toEqual(["Issue"]);
     expect(() => addFile(db, emma, target, { name: "page.html", content: Buffer.from("x") })).toThrow(/not accepted/); await expect(removeFile(db, ceo, id)).rejects.toMatchObject({ status: 404 }); await removeFile(db, emma, id); await expect(readFileFor(db, ceo, id)).rejects.toMatchObject({ status: 404 });
   });
+  it("lets only people who work on a record add files to it", async () => {
+    const board = await addMember(db, admin.tenantId, "bella", "board_member"), pdf = { name: "a.pdf", content: Buffer.from("x") };
+    const { id } = await saveRecord(db, ceo, "projects", { name: "Fibre route", owner: "hugo", department: "Operations", status: "On Track" }), target = { collection: "projects", id };
+    expect(await listFiles(db, board, "projects", id)).toEqual([]); await expect(addFile(db, board, target, pdf)).rejects.toMatchObject({ status: 403 }); await addFile(db, hugo, target, pdf); expect(await listFiles(db, board, "projects", id)).toHaveLength(1);
+  });
   it("searches private trackers and records only for people with access, and treats % as text", async () => {
     await createTracker(db, ceo, trackerSchema.parse({ name: "Bonus list", fields: [{ key: "n", label: "Name", type: "text" }] }), [{ n: "Zambezi" }]);
     expect(await found(ceo, "zambezi")).toEqual(["Tracker row"]); expect(await found(admin, "zambezi")).toEqual([]); expect(await found(ceo, "%%")).toEqual([]); expect(await found(fay, "New site")).toEqual([]); expect(await found(hugo, "New site")).toEqual(["Project"]);

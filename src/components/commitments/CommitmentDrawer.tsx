@@ -194,7 +194,7 @@ export function CommitmentDrawer({ c, all, shared, reload, onClose }: { c: Commi
         ) : null}
 
         <Section title="Files">
-          <Files key={c.id} collection="actions" id={c.id} canAdd />
+          <Files key={c.id} collection="actions" id={c.id} canAdd={can.progress || can.edit || can.verify || can.sendBack} />
         </Section>
 
         <Section title="Discussion">

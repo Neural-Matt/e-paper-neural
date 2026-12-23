@@ -94,6 +94,20 @@ Facts and scores are always computed locally. The model only narrates a compact 
 
 Requests go through `/api/ai` (`src/app/api/ai/route.ts`), so keys set in the environment are never sent to the browser.
 
+## Shared workspace
+
+With `DATABASE_URL` set, people sign in and work together. These pages need it: Automatic briefs, My Workspace, Inbox, Messages, Commitments, Requests and approvals, Meetings, Updates, Issues, Trackers, Strategy, Departments, KPIs and scorecards, Forecasts and scenarios, Contracts, Client reports, Knowledge, Connections and Administration. Setup is in [docs/deployment.md](docs/deployment.md).
+
+Documents:
+
+- [Product requirements](docs/product-requirements.md)
+- [User guide](docs/user-guide.md) and [administrator guide](docs/admin-guide.md)
+- [Roles matrix](docs/roles-matrix.md) and [permissions](docs/permissions.md)
+- [Workflows](docs/workflows.md), [notifications](docs/notification-matrix.md) and [escalation](docs/escalation.md)
+- [AI](docs/ai.md)
+- [Architecture](docs/architecture.md), [database](docs/database.md) and [API](docs/api.md)
+- [Deployment](docs/deployment.md) and [backlog](docs/backlog.md)
+
 ## Architecture
 
 - `src/data/`: types and seed data. The seed is rebased so its dates are relative to today.
@@ -115,5 +129,6 @@ Requests go through `/api/ai` (`src/app/api/ai/route.ts`), so keys set in the en
 
 ## Known limitations
 
-- No backend database or authentication. Data lives in the browser (use JSON backup to move it).
+- Without a database there is no sign-in, and data lives in the browser (use JSON backup to move it).
+- The full list is in [docs/backlog.md](docs/backlog.md).
 - The local Q&A uses intent matching, not semantic retrieval. Connect a model for open-ended questions.

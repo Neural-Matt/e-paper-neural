@@ -1,6 +1,8 @@
 # Permissions
 
-This document describes the permission model as implemented in `src/server/permissions.ts`, `src/server/tenancy.ts` and `src/server/records.ts`. It covers the default roles that are copied into each new tenant. A tenant can change its roles afterwards, so the tables below show the defaults, not necessarily what a given tenant holds.
+This document explains how the permission model works: scopes, resources, and the rules applied to stored records and to administration. The code is `src/server/permissions.ts`, `src/server/tenancy.ts` and `src/server/records.ts`.
+
+The role tables, the capabilities and the rules for each part of the product are in [roles-matrix.md](roles-matrix.md). They are not repeated here.
 
 ## Scopes
 
@@ -31,19 +33,15 @@ Notes from the code:
 | `finance` | `financeMetrics`, `financeLedger`, `receivables` |
 | `performance` | `kpis`, `operationMetrics` |
 | `sources` | `dataSources` |
+| `issues` | None. Issues have their own table (`flag`). |
 
 ## Capabilities
 
-| Capability | Meaning in the code |
-| --- | --- |
-| `members.manage` | Invite, edit, suspend and remove members (`onboarding.ts`, `admin.ts`). |
-| `roles.manage` | Create, change and delete roles (`admin.ts`). |
-| `tenant.manage` | Change organisation settings and departments (`admin.ts`). |
-| `audit.read` | Read the audit log. Record entries appear only for resources the reader can read in full (`admin.ts`). |
-| `decisions.decide` | Checked in `records.ts` when a decision's status changes (see below). |
-| `data.export` | Not enforced yet. |
-| `data.import` | Checked by `requireCapability` in the records import route. |
-| `ai.use` | Checked by `requireCapability` in `src/server/route-guard.ts`. |
+A capability is a right to do one thing, separate from scopes. There are 12: `members.manage`, `roles.manage`, `tenant.manage`, `audit.read`, `decisions.decide`, `data.export`, `data.import`, `ai.use`, `issues.confidential`, `announcements.publish`, `updates.manage`, `workflows.manage`. What each allows, and which roles hold it, is in [roles-matrix.md](roles-matrix.md#default-roles-and-capabilities).
+
+`data.export` is checked by `POST /api/v1/exports`. See [roles-matrix.md](roles-matrix.md#exports) for what that does and does not prevent.
+
+Record participants (the `participants` column) can read a record when their scope is `own` or `department`. Participation does not give write access.
 
 ## Administration rules
 
@@ -52,55 +50,6 @@ Notes from the code:
 - At least one active person must keep `members.manage`, `roles.manage` and `tenant.manage`. Changes are serialised per organisation so simultaneous requests cannot break this.
 - Names and email addresses in the administration data go only to people with `members.manage`.
 - A role that has ever been used cannot be deleted. A department must be empty of units, people and records first.
-
-## Default roles against resources
-
-Each cell is `read / write`. The default roles are built with `every(read, write, overrides)`, which sets all eight resources to the same read and write scope, then replaces any resource named in the overrides.
-
-| Role (key) | people | work | decisions | projects | commercial | finance | performance | sources |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Super Administrator (`super_admin`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
-| Board Member (`board_member`) | all / none | all / none | all / none | all / none | all / none | all / none | all / none | all / none |
-| Group CEO (`group_ceo`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
-| CEO (`ceo`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
-| Managing Director (`managing_director`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
-| Executive Management (`executive`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
-| Head of Department (`head_of_department`) | all / none | department / department | department / department | department / department | department / department | department / department | department / department | department / department |
-| Regional Manager (`regional_manager`) | all / none | department / department | department / department | department / department | department / department | department / department | department / department | department / department |
-| Project Manager (`project_manager`) | all / none | department / department | own / own | department / department | none / none | none / none | none / none | none / none |
-| Team Leader (`team_leader`) | all / none | department / department | none / none | department / own | none / none | none / none | department / none | none / none |
-| Employee (`employee`) | all / none | own / own | none / none | own / none | none / none | none / none | none / none | none / none |
-| Auditor (`auditor`) | all / none | all / none | all / none | all / none | all / none | all / none | all / none | all / none |
-| External Consultant (`consultant`) | none / none | own / own | none / none | own / none | none / none | none / none | none / none | none / none |
-| Client or External Partner (`partner`) | none / none | none / none | none / none | own / none | none / none | none / none | none / none | none / none |
-
-How the overrides apply:
-
-- Head of Department and Regional Manager: `people` is replaced with `{ read: all, write: none }`, so only `people` differs from the `every` default.
-- Project Manager: `people` all / none; `work` and `projects` department / department; `decisions` own / own.
-- Team Leader: `people` all / none; `work` department / department; `projects` department read / own write; `performance` department read / none write.
-- Employee: `people` all / none; `work` own / own; `projects` own read / none write.
-- External Consultant: `work` own / own; `projects` own read / none write. `people` is not overridden, so it stays none / none.
-- Client or External Partner: `work` none / none; `projects` own read / none write.
-
-## Default roles against capabilities
-
-| Role | members.manage | roles.manage | tenant.manage | audit.read | decisions.decide | data.export | data.import | ai.use |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Super Administrator | yes | yes | yes | yes | yes | yes | yes | yes |
-| Board Member | no | no | no | no | no | no | no | yes |
-| Group CEO | no | no | no | no | yes | yes | yes | yes |
-| CEO | no | no | no | no | yes | yes | yes | yes |
-| Managing Director | no | no | no | no | yes | yes | yes | yes |
-| Executive Management | no | no | no | no | yes | yes | yes | yes |
-| Head of Department | no | no | no | no | yes | no | no | yes |
-| Regional Manager | no | no | no | no | yes | no | no | yes |
-| Project Manager | no | no | no | no | no | no | no | yes |
-| Team Leader | no | no | no | no | no | no | no | yes |
-| Employee | no | no | no | no | no | no | no | yes |
-| Auditor | no | no | no | yes | no | yes | no | no |
-| External Consultant | no | no | no | no | no | no | no | no |
-| Client or External Partner | no | no | no | no | no | no | no | no |
 
 ## Extra rules in `records.ts`
 
@@ -137,3 +86,4 @@ How the overrides apply:
 - The stored JSON must be at most 64 KB, otherwise 400.
 - `saveMany` accepts at most 5,000 items per call and runs them in one transaction, so a single failure cancels the whole batch. It does not take an `expectedVersion`.
 - Deletion is a soft delete. Deleting a decision that is no longer `Pending` needs `decisions.decide`.
+- Saving or deleting an `actions` record also applies the commitment rules. See [roles-matrix.md](roles-matrix.md#commitments).

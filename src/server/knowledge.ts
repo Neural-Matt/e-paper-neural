@@ -159,6 +159,8 @@ async function fileAccess(tx: Tx, actor: Actor, collection: string, recordId: st
   if (!collections.includes(collection as CollectionKey)) throw missing();
   const [r] = await tx.query<{ owner_id: string | null; department: string | null; participants: string[] }>("select owner_id, department, participants from record where collection = $1 and id = $2 and deleted_at is null", [collection, recordId]);
   if (!r || !inScope(actor, scopeFor(actor.permissions, collection as CollectionKey, "read"), r, true)) throw missing();
+  // Contributors and reviewers can add evidence too. Everyone else who can only read, such as an auditor, cannot.
+  if (write && !r.participants?.includes(actor.membershipId) && !inScope(actor, scopeFor(actor.permissions, collection as CollectionKey, "write"), r)) throw new AppError(403, "You cannot add files here.", "forbidden");
 }
 export const MAX_FILE = 10 * 1024 * 1024;
 const allowed = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|md|png|jpe?g|webp|gif|zip|eml|msg)$/i;

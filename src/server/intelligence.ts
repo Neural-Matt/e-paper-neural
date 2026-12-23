@@ -23,7 +23,7 @@ import { listUpdates } from "./updates";
 
 export type Area = "finance" | "commercial" | "operations" | "people" | "projects" | "strategy" | "risk" | "governance" | "communication" | "knowledge";
 /** One checked statement about one record. `id` stays the same from day to day, so editions can be compared. */
-export interface Fact { id: string; area: Area; kind: string; title: string; detail: string; link: string; severity: "critical" | "warning" | "info"; asOf: string | null; client?: string; owner?: string | null; department?: string | null; forecast?: boolean; mine?: boolean; need?: Need }
+export interface Fact { id: string; area: Area; kind: string; title: string; detail: string; link: string; severity: "critical" | "warning" | "info"; asOf: string | null; client?: string; owner?: string | null; department?: string | null; forecast?: boolean; mine?: boolean; need?: Need; /** Shown to the reader, never sent to an AI provider. */ private?: boolean }
 export type Need = "urgent" | "decision" | "action" | "aware";
 export interface Insight { id: string; title: string; why: string; severity: Fact["severity"]; evidence: Fact[]; recommend: string; limits: string }
 interface Work { id: string; ref: string; state: string; overdue: boolean; ownerId: string | null; department: string | null; data: { title: string; owner?: string; dueDate?: string; priority?: string } }
@@ -94,7 +94,7 @@ export async function gather(db: Database, actor: Actor): Promise<{ facts: Fact[
   const updates = await listUpdates(db, actor);
   for (const p of updates.periods as Array<{ templateId: string; name: string; period: string; requested: number; missing: number }>) if (p.missing && p.period >= addDays(day, -60)) add({ id: `update:${p.templateId}:${p.period}`, area: "governance", kind: "Reports not submitted", title: p.name, detail: `${p.missing} of ${p.requested} missing for ${nice(p.period)}.`, link: "/updates?tab=reports", severity: "warning", asOf: p.period });
   for (const m of (await listMeetings(db, actor)) as Array<{ id: string; title: string; startsAt: string; status: string }>) { const at = new Date(m.startsAt).toISOString().slice(0, 10); if (m.status === "scheduled" && at >= day && at <= addDays(day, 7)) add({ id: `meeting:${m.id}`, area: "governance", kind: "Upcoming meeting", title: m.title, detail: `On ${nice(at)}.`, link: `/meetings?id=${m.id}`, severity: "info", asOf: at }); }
-  for (const d of (await listDocuments(db, actor)) as Array<{ id: string; title: string; toConfirm: boolean; toApprove: boolean }>) if (d.toConfirm || d.toApprove) add({ id: `document:${d.id}`, area: "knowledge", kind: d.toApprove ? "Document to approve" : "Document to confirm", title: d.title, detail: d.toApprove ? "Waiting for your approval." : "Waiting for you to confirm that you have read it.", link: `/knowledge?id=${d.id}`, severity: "info", asOf: null });
+  for (const d of (await listDocuments(db, actor)) as Array<{ id: string; title: string; classification: string; toConfirm: boolean; toApprove: boolean }>) if (d.toConfirm || d.toApprove) add({ id: `document:${d.id}`, area: "knowledge", kind: d.toApprove ? "Document to approve" : "Document to confirm", title: d.title, detail: d.toApprove ? "Waiting for your approval." : "Waiting for you to confirm that you have read it.", link: `/knowledge?id=${d.id}`, severity: "info", asOf: null, private: d.classification === "confidential" });
   // Counts and names only. Message text stays in the conversation.
   const talk = await withTenant(db, actor, (tx) => tx.query<{ id: string; name: string; people: string; n: number; named: boolean; last: string }>(
     `select c.id, c.name, string_agg(distinct p.display_name, ', ') as people, count(*)::int as n, bool_or($1 = any(x.mentions)) as named, max(x.created_at)::text as last from conversation_member m join conversation c on c.id = m.conversation_id join message x on x.conversation_id = c.id and x.id > coalesce(m.last_read, 0) and x.author_id <> $1 and x.deleted_at is null join membership p on p.id = x.author_id
@@ -160,7 +160,7 @@ export async function ask(db: Database, actor: Actor, input: z.infer<typeof askS
   const tables = await trackerSummaries(db, actor, words);
   const sources: Array<Source & { ai: boolean }> = [
     ...tables.map((t) => ({ ...t, ai: true })),
-    ...(input.mode === "knowledge" || /policy|procedure|document|sop|rule|allowed|leave/.test(q) ? [] : found).map((f) => ({ title: f.title, detail: f.detail, link: f.link, kind: f.kind, asOf: f.asOf, ai: true })),
+    ...(input.mode === "knowledge" || /policy|procedure|document|sop|rule|allowed|leave/.test(q) ? [] : found).map((f) => ({ title: f.title, detail: f.detail, link: f.link, kind: f.kind, asOf: f.asOf, ai: !f.private })),
     ...documents.map((d) => ({ title: `${d.title}, ${d.heading}`, detail: d.body.slice(0, 1500), link: `/knowledge?id=${d.documentId}`, kind: `${d.kind}, version ${d.version}`, asOf: null, ai: d.classification !== "confidential" })),
   ].slice(0, 40).map((s, i) => ({ ...s, n: i + 1 }));
   const dates = sources.map((s) => s.asOf).filter((d): d is string => Boolean(d)).sort();
