@@ -126,6 +126,7 @@ async function renameDepartment(tx: Tx, from: string, to: string) {
                    || case when data->>'businessArea' = $1 then jsonb_build_object('businessArea', $2::text) else '{}'::jsonb end
      where department = $1`, [from, to]);
   await tx.query("update flag set department = $2 where department = $1", [from, to]);
+  await tx.query("update update_entry set department = $2 where department = $1", [from, to]);
 }
 
 export function deleteUnit(db: Database, actor: Actor, id: string) {

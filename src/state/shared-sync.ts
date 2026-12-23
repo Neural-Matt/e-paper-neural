@@ -41,14 +41,14 @@ export function bundleFrom(payload: WorkspacePayload): DemoDataBundle {
   };
 }
 
-class RequestError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+export class RequestError extends Error {
+  constructor(message: string, public status: number, public code?: string) { super(message); }
 }
 
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const response = await fetch(path, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const json = (await response.json().catch(() => ({}))) as T & { ok?: boolean; error?: string };
-  if (!response.ok || json.ok === false) throw new RequestError(json.error ?? "Titan could not reach the server.", response.status);
+  const json = (await response.json().catch(() => ({}))) as T & { ok?: boolean; error?: string; code?: string };
+  if (!response.ok || json.ok === false) throw new RequestError(json.error ?? "Titan could not reach the server.", response.status, json.code);
   return json;
 }
 

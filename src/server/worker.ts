@@ -1,4 +1,5 @@
 import "server-only";
+import { announceDue, remindAcknowledgements } from "./announcements";
 import { createRecurring, State, submitted } from "./commitments";
 import type { Database, Tx } from "./db";
 import { emailProvider, sendEmail } from "./email";
@@ -6,6 +7,7 @@ import { Flag, flagNote } from "./flags";
 import { lineOf, logEvent, Note, notify } from "./notify";
 import { addDays, businessDaysBetween, DAY, dateIn, getPolicy, isDay, isWorkday, Policy, timeIn, utc } from "./policy";
 import { withTenant } from "./tenancy";
+import { runUpdates } from "./updates";
 
 const LOCK_MINUTES = 5;
 type Who = Policy["overdue"][number]["notify"][number];
@@ -46,6 +48,9 @@ async function scanTenant(db: Database, tenantId: string, now: Date): Promise<nu
       return fresh;
     };
     await createRecurring(tx, tenantId, today);
+    await announceDue(tx, tenantId, now);
+    if (awake) created += await remindAcknowledgements(tx, tenantId, now);
+    created += await runUpdates(tx, tenantId, now, awake);
     const rows = await tx.query<Work>(
       `select r.collection, r.id, r.data->>'title' as title, left(r.data->>'dueDate', 10) as due, r.data->>'dueTime' as due_time, r.data->>'priority' as priority, r.owner_id, m.display_name as owner_name, coalesce(m.status = 'active', false) as owner_active,
          c.ref, c.state, c.assigned_by, c.assigned_at, c.approver_id, c.escalate_to, c.submitted_at, false as escalated

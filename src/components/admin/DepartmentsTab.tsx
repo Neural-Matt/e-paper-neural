@@ -6,6 +6,7 @@ import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/
 import { indented, SelectField, TableCard, TabProps, Unit, unitTree, UnitType, unitTypeLabels } from "@/components/admin/shared";
 import { Drawer } from "@/components/ui/Drawer";
 import { useToast } from "@/components/ui/Toast";
+import { useDemoStore } from "@/state/demo-store";
 import { api } from "@/state/shared-sync";
 
 const cell = "px-4 py-2.5 text-[var(--ink-2)]";
@@ -72,6 +73,10 @@ function UnitDrawer({ editing: { unit, parentId: initialParent }, data, reload, 
   const [name, setName] = useState(unit?.name ?? "");
   const [type, setType] = useState<UnitType>(unit?.type ?? "department");
   const [parentId, setParent] = useState(initialParent);
+  const [headId, setHead] = useState(unit?.headId ?? "");
+  const { shared } = useDemoStore();
+  // The administration data names people only for those who manage members.
+  const people = data.members.length ? data.members.filter((m) => m.status === "active") : (shared?.members ?? []);
 
   // A unit cannot move inside itself or anything below it.
   const inside = new Set(unit ? [unit.id] : []);
@@ -81,7 +86,8 @@ function UnitDrawer({ editing: { unit, parentId: initialParent }, data, reload, 
   const save = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      await api("/api/v1/admin/units", "PUT", { id: unit?.id, name, type, parentId });
+      // Sent only when changed, so an untouched head is kept.
+      await api("/api/v1/admin/units", "PUT", { id: unit?.id, name, type, parentId, headId: headId === (unit?.headId ?? "") ? undefined : headId || null });
       pushToast(unit ? "Department saved" : "Department added");
       await reload();
       onClose();
@@ -105,6 +111,13 @@ function UnitDrawer({ editing: { unit, parentId: initialParent }, data, reload, 
             .map(({ unit: u, depth }) => (
               <option key={u.id} value={u.id}>{indented(u.name, depth)}</option>
             ))}
+        </SelectField>
+        <SelectField label="Head" hint="Gets issues raised for this department." value={headId} onChange={(e) => setHead(e.target.value)}>
+          <option value="">No head chosen</option>
+          {headId && !people.some((m) => m.id === headId) ? <option value={headId}>Current head (not listed)</option> : null}
+          {people.map((m) => (
+            <option key={m.id} value={m.id}>{m.name}</option>
+          ))}
         </SelectField>
         <FormError message={error} />
         <div className="flex gap-2">

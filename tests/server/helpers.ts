@@ -1,12 +1,11 @@
+import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { inject } from "vitest";
 import { Database, fromPglite } from "@/server/db";
-import { migrate } from "@/server/db/migrate";
 import { Actor, createTenant, resolveActor } from "@/server/tenancy";
 
 export async function testDb() {
-  const db = fromPglite(await PGlite.create());
-  await migrate(db);
-  return db;
+  return fromPglite(await PGlite.create({ loadDataDir: new Blob([await readFile(inject("snapshot"))]) }));
 }
 export async function addUser(db: Database, id: string) {
   await db.query("insert into auth_user(id, name, email) values ($1, $1, $2)", [id, `${id}@example.test`]);

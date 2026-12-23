@@ -9,5 +9,5 @@ export default defineConfig({
       "server-only": path.resolve(import.meta.dirname, "tests/server-only.ts"),
     },
   },
-  test: { include: ["tests/**/*.test.ts"], testTimeout: 20000, hookTimeout: 40000 },
+  test: { include: ["tests/**/*.test.ts"], testTimeout: 20000, hookTimeout: 40000, globalSetup: "tests/global-setup.ts", maxWorkers: "50%" },
 });

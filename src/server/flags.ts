@@ -87,35 +87,35 @@ async function route(tx: Tx, policy: Policy, input: z.infer<typeof raiseSchema>,
   return { owner, escalate: await activeAmong(tx, [line?.manager, line?.head, policy.executiveId], owner ? [owner] : []) };
 }
 
-export function raiseFlag(db: Database, actor: Actor, input: z.infer<typeof raiseSchema>) {
+export const raiseFlag = (db: Database, actor: Actor, input: z.infer<typeof raiseSchema>) => withTenant(db, actor, (tx) => raiseIn(tx, actor, input));
+
+export async function raiseIn(tx: Tx, actor: Actor, input: z.infer<typeof raiseSchema>) {
   if (scopeOf(actor, "write") === "none") throw new AppError(403, "You do not have permission to raise issues.", "forbidden");
-  return withTenant(db, actor, async (tx) => {
-    const { policy, timezone } = await getPolicy(tx, actor.tenantId);
-    const confidential = input.confidential || alwaysConfidential.includes(input.category);
-    if (input.implicated.length && !confidential) throw new AppError(400, "Only confidential reports name the people involved.");
-    if (input.ownerId && input.implicated.includes(input.ownerId)) throw new AppError(400, "Someone named in the report cannot handle it.");
-    if (input.implicated.includes(actor.membershipId)) throw new AppError(400, "You cannot name yourself in a report you raise.");
-    if (input.relatedCollection || input.relatedId) {
-      if (!collections.includes(input.relatedCollection as CollectionKey)) throw new AppError(400, "Unknown record type.");
-      const [r] = await tx.query<{ owner_id: string | null; department: string | null; participants: string[] }>("select owner_id, department, participants from record where collection = $1 and id = $2 and deleted_at is null", [input.relatedCollection, input.relatedId]);
-      if (!r || !inScope(actor, scopeFor(actor.permissions, input.relatedCollection as CollectionKey, "read"), r, true)) throw new AppError(404, "The related record was not found.", "not_found");
-    }
-    const { owner, escalate } = await route(tx, policy, input, confidential, actor.membershipId);
-    // An unrouted confidential report would sit unseen, so the reporter is told instead of being given false comfort.
-    if (confidential && !owner && !escalate) throw new AppError(409, "Nobody is set up to receive this confidential report without a conflict of interest. Choose a person to handle it.", "no_handler");
-    const now = new Date();
-    const due = slaDates(input.severity, now, policy, timezone);
-    const ref = await nextRef(tx, actor.tenantId, "ISS");
-    const [flag] = await tx.query<Flag>(
-      `insert into flag(tenant_id, ref, category, severity, title, description, impact, evidence, confidential, implicated, related_collection, related_id, department, reporter_id, owner_id, escalate_to, target_date, ack_due, resolve_due, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) returning *`,
-      [actor.tenantId, ref, input.category, input.severity, input.title, input.description, input.impact, input.evidence, confidential, input.implicated, input.relatedCollection ?? null, input.relatedId ?? null,
-        input.department || null, actor.membershipId, owner, escalate, input.targetDate || null, due.ack, due.resolve, now]);
-    await logEvent(tx, actor.tenantId, actor.membershipId, "flag", flag.id, "raised", { severity: input.severity });
-    if (owner) await notify(tx, actor.tenantId, { to: owner, ...flagNote(flag, "flag_raised", "Issue raised", "Acknowledge the issue.", "raised") });
-    if (escalate && (input.severity === "P1" || !owner)) await notify(tx, actor.tenantId, { to: escalate, ...flagNote(flag, "flag_raised", owner ? "Critical issue" : "Issue has no owner", owner ? "Make sure it is being handled." : "Assign someone to resolve it.", "raised") });
-    return { id: flag.id, ref: flag.ref };
-  });
+  const { policy, timezone } = await getPolicy(tx, actor.tenantId);
+  const confidential = input.confidential || alwaysConfidential.includes(input.category);
+  if (input.implicated.length && !confidential) throw new AppError(400, "Only confidential reports name the people involved.");
+  if (input.ownerId && input.implicated.includes(input.ownerId)) throw new AppError(400, "Someone named in the report cannot handle it.");
+  if (input.implicated.includes(actor.membershipId)) throw new AppError(400, "You cannot name yourself in a report you raise.");
+  if (input.relatedCollection || input.relatedId) {
+    if (!collections.includes(input.relatedCollection as CollectionKey)) throw new AppError(400, "Unknown record type.");
+    const [r] = await tx.query<{ owner_id: string | null; department: string | null; participants: string[] }>("select owner_id, department, participants from record where collection = $1 and id = $2 and deleted_at is null", [input.relatedCollection, input.relatedId]);
+    if (!r || !inScope(actor, scopeFor(actor.permissions, input.relatedCollection as CollectionKey, "read"), r, true)) throw new AppError(404, "The related record was not found.", "not_found");
+  }
+  const { owner, escalate } = await route(tx, policy, input, confidential, actor.membershipId);
+  // An unrouted confidential report would sit unseen, so the reporter is told instead of being given false comfort.
+  if (confidential && !owner && !escalate) throw new AppError(409, "Nobody is set up to receive this confidential report without a conflict of interest. Choose a person to handle it.", "no_handler");
+  const now = new Date();
+  const due = slaDates(input.severity, now, policy, timezone);
+  const ref = await nextRef(tx, actor.tenantId, "ISS");
+  const [flag] = await tx.query<Flag>(
+    `insert into flag(tenant_id, ref, category, severity, title, description, impact, evidence, confidential, implicated, related_collection, related_id, department, reporter_id, owner_id, escalate_to, target_date, ack_due, resolve_due, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) returning *`,
+    [actor.tenantId, ref, input.category, input.severity, input.title, input.description, input.impact, input.evidence, confidential, input.implicated, input.relatedCollection ?? null, input.relatedId ?? null,
+      input.department || null, actor.membershipId, owner, escalate, input.targetDate || null, due.ack, due.resolve, now]);
+  await logEvent(tx, actor.tenantId, actor.membershipId, "flag", flag.id, "raised", { severity: input.severity });
+  if (owner) await notify(tx, actor.tenantId, { to: owner, ...flagNote(flag, "flag_raised", "Issue raised", "Acknowledge the issue.", "raised") });
+  if (escalate && (input.severity === "P1" || !owner)) await notify(tx, actor.tenantId, { to: escalate, ...flagNote(flag, "flag_raised", owner ? "Critical issue" : "Issue has no owner", owner ? "Make sure it is being handled." : "Assign someone to resolve it.", "raised") });
+  return { id: flag.id, ref: flag.ref };
 }
 
 export function listFlags(db: Database, actor: Actor) {
@@ -137,6 +137,10 @@ export function listFlags(db: Database, actor: Actor) {
       return rest;
     });
   });
+}
+
+export async function canSeeFlag(tx: Tx, actor: Actor, id: string) {
+  return (await tx.query(`select 1 from flag f where ${visibleSql} and f.id = $5`, [...visibleArgs(actor), id])).length > 0;
 }
 
 async function loadFlag(tx: Tx, actor: Actor, id: string, lock = false) {
@@ -185,7 +189,8 @@ export function actOnFlag(db: Database, actor: Actor, input: z.infer<typeof flag
           : await activeAmong(tx, [line.manager, line.head, policy.executiveId, f.escalate_to], [input.ownerId]);
         await set("owner_id = $2, escalate_to = $3, status = 'raised', acknowledged_at = null", input.ownerId, escalate);
         // The clock keeps running from when the issue was raised: passing it on does not buy time.
-        await log("assigned", { reason: input.reason });
+        const [person] = await tx.query<{ name: string }>("select display_name as name from membership where id = $1", [input.ownerId]);
+        await log("assigned", { to: person.name, reason: input.reason });
         await tell([input.ownerId], "flag_assigned", "Issue assigned to you", "Acknowledge the issue.");
         break;
       }

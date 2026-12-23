@@ -377,7 +377,8 @@ export function actOnCommitment(db: Database, actor: Actor, input: CommitmentAct
 /** Commitments the actor may see. Overdue and at-risk are worked out here, so no status can hide a missed deadline. */
 export function listCommitments(db: Database, actor: Actor) {
   const scope = scopeFor(actor.permissions, "actions", "read");
-  return withTenant(db, actor, (tx) => tx.query(
+  const write = scopeFor(actor.permissions, "actions", "write");
+  return withTenant(db, actor, async (tx) => (await tx.query<Data & { id: string; ref: string; state: State; data: Data; ownerId: string | null; department: string | null; assignedBy: string | null }>(
     `select r.id, r.version, r.data, r.owner_id as "ownerId", r.department, c.ref, c.state, c.assigned_by as "assignedBy", c.assigned_at as "assignedAt", c.acknowledged_at as "acknowledgedAt",
        c.original_due as "originalDue", c.due_changes as "dueChanges", c.evidence_required as "evidenceRequired", c.approver_id as "approverId", c.escalate_to as "escalateTo", c.contributors, c.depends_on as "dependsOn",
        c.recurrence, c.completed_at as "completedAt", c.verified_at as "verifiedAt", c.verified_by as "verifiedBy",
@@ -385,7 +386,11 @@ export function listCommitments(db: Database, actor: Actor) {
          left(r.data->>'dueDate', 10) || ' ' || coalesce(nullif(r.data->>'dueTime', ''), '24:00') <= to_char(now() at time zone t.timezone, 'YYYY-MM-DD HH24:MI')) as overdue
      from record r join commitment c on c.record_id = r.id join tenant t on t.id = r.tenant_id
      where r.collection = 'actions' and r.deleted_at is null and ($1 = 'all' or ($1 <> 'none' and (r.owner_id = $2 or $2 = any(r.participants))) or ($1 = 'department' and r.department = any($3::text[])))
-     order by r.data->>'dueDate', c.ref limit 5000`, [scope, actor.membershipId, actor.departments]));
+     order by r.data->>'dueDate', c.ref limit 5000`, [scope, actor.membershipId, actor.departments])).map((c) => ({
+    ...c,
+    /** Whether the caller may change what was agreed. Same rule as actOnCommitment. */
+    manages: c.assignedBy === actor.membershipId || (c.ownerId === actor.membershipId ? !c.assignedBy : inScope(actor, write, { owner_id: c.ownerId, department: c.department })),
+  })));
 }
 
 export function commitmentHistory(db: Database, actor: Actor, recordId: string) {

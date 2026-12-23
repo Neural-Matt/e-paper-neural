@@ -7,6 +7,7 @@ import { AuditTab } from "@/components/admin/AuditTab";
 import { DepartmentsTab } from "@/components/admin/DepartmentsTab";
 import { MembersTab } from "@/components/admin/MembersTab";
 import { OrganisationTab } from "@/components/admin/OrganisationTab";
+import { PolicyTab } from "@/components/admin/PolicyTab";
 import { RolesTab } from "@/components/admin/RolesTab";
 import { LoadState, TabProps, useAdminData } from "@/components/admin/shared";
 import { FormError } from "@/components/account/AccountShell";
@@ -15,13 +16,15 @@ import { can, Capability } from "@/server/permissions";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/state/demo-store";
 
-const tabs: Array<{ id: string; label: string; capability: Capability; View?: (props: TabProps) => React.ReactNode }> = [
+// A View is given the administration data. An Own tab loads its own.
+const tabs: Array<{ id: string; label: string; capability: Capability; View?: (props: TabProps) => React.ReactNode; Own?: () => React.ReactNode }> = [
   { id: "members", label: "Members", capability: "members.manage", View: MembersTab },
   { id: "departments", label: "Departments", capability: "tenant.manage", View: DepartmentsTab },
   { id: "roles", label: "Roles", capability: "roles.manage", View: RolesTab },
   { id: "organisation", label: "Organisation", capability: "tenant.manage", View: OrganisationTab },
-  // No View: the audit log loads its own data, because auditors may not call the administration endpoint.
-  { id: "audit", label: "Audit log", capability: "audit.read" },
+  { id: "reminders", label: "Reminders & escalation", capability: "tenant.manage", Own: PolicyTab },
+  // Own data, because auditors may not call the administration endpoint.
+  { id: "audit", label: "Audit log", capability: "audit.read", Own: AuditTab },
 ];
 
 function AdminData({ View }: { View: (props: TabProps) => React.ReactNode }) {
@@ -71,7 +74,7 @@ function AdministrationContent() {
           </Link>
         ))}
       </nav>
-      {tab.View ? <AdminData View={tab.View} /> : <AuditTab />}
+      {tab.View ? <AdminData View={tab.View} /> : tab.Own ? <tab.Own key={tab.id} /> : null}
     </div>
   );
 }
