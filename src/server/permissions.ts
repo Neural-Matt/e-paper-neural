@@ -3,7 +3,7 @@ import type { CollectionKey } from "@/data/types";
 /** none < own (records assigned to me) < department (my unit and those below it) < all */
 export type Scope = "none" | "own" | "department" | "all";
 export type Resource = "people" | "work" | "decisions" | "projects" | "commercial" | "finance" | "performance" | "sources" | "issues";
-export type Capability = "members.manage" | "roles.manage" | "tenant.manage" | "audit.read" | "decisions.decide" | "data.export" | "data.import" | "ai.use" | "issues.confidential" | "announcements.publish" | "updates.manage";
+export type Capability = "members.manage" | "roles.manage" | "tenant.manage" | "audit.read" | "decisions.decide" | "data.export" | "data.import" | "ai.use" | "issues.confidential" | "announcements.publish" | "updates.manage" | "workflows.manage";
 
 export interface PermissionSet {
   resources: Partial<Record<Resource, { read: Scope; write: Scope }>>;
@@ -22,8 +22,8 @@ const every = (read: Scope, write: Scope, over: PermissionSet["resources"] = {})
   ...Object.fromEntries(resources.map((r) => [r, { read, write }])),
   ...over,
 });
-const allCapabilities: Capability[] = ["members.manage", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use", "issues.confidential", "announcements.publish", "updates.manage"];
-const executive: PermissionSet = { resources: every("all", "all"), capabilities: ["decisions.decide", "data.export", "data.import", "ai.use", "announcements.publish", "updates.manage"] };
+const allCapabilities: Capability[] = ["members.manage", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use", "issues.confidential", "announcements.publish", "updates.manage", "workflows.manage"];
+const executive: PermissionSet = { resources: every("all", "all"), capabilities: ["decisions.decide", "data.export", "data.import", "ai.use", "announcements.publish", "updates.manage", "workflows.manage"] };
 // Only the most senior roles start with sight of confidential reports. Each organisation can widen or narrow this.
 const chief: PermissionSet = { ...executive, capabilities: [...executive.capabilities, "issues.confidential"] };
 const ownIssues = { read: "own", write: "own" } as const;

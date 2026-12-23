@@ -37,6 +37,7 @@ export const capabilityLabels: Record<Capability, [string, string]> = {
   "issues.confidential": ["Handle confidential reports", "Read and manage confidential concerns, except any that name them."],
   "announcements.publish": ["Publish announcements", "Send announcements to the whole organisation or a department."],
   "updates.manage": ["Manage updates", "Decide which regular reports are due, and see who has submitted."],
+  "workflows.manage": ["Manage workflows", "Build approval steps and automation, and see every request."],
   "ai.use": ["Use AI", "Ask Titan and get AI-written briefs."],
 };
 
