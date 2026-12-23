@@ -126,7 +126,7 @@ async function renameDepartment(tx: Tx, from: string, to: string) {
                    || case when data->>'businessArea' = $1 then jsonb_build_object('businessArea', $2::text) else '{}'::jsonb end
      where department = $1`, [from, to]);
   await tx.query("update flag set department = $2 where department = $1", [from, to]);
-  await tx.query("update update_entry set department = $2 where department = $1", [from, to]);
+  for (const table of ["update_entry", "kpi", "scorecard", "contract"]) await tx.query(`update ${table} set department = $2 where department = $1`, [from, to]);
 }
 
 export function deleteUnit(db: Database, actor: Actor, id: string) {
@@ -136,7 +136,8 @@ export function deleteUnit(db: Database, actor: Actor, id: string) {
     const [unit] = await tx.query<{ name: string; type: string; children: number; members: number; records: number }>(
       `select name, type, (select count(*)::int from org_unit c where c.parent_id = o.id) as children,
          (select count(*)::int from membership m where m.org_unit_id = o.id and m.status <> 'removed') as members,
-         (select count(*)::int from record r where r.department = o.name and r.deleted_at is null) as records
+         (select count(*)::int from record r where r.department = o.name and r.deleted_at is null) + (select count(*)::int from kpi k where k.department = o.name and k.active)
+           + (select count(*)::int from contract c where c.department = o.name) + (select count(*)::int from tracker t where t.unit_id = o.id) as records
        from org_unit o where id = $1`, [id]);
     if (!unit) throw new AppError(404, "Not found.", "not_found");
     if (unit.type === "group") throw new AppError(400, "The organisation itself cannot be deleted.");
@@ -258,12 +259,16 @@ export function listAudit(db: Database, actor: Actor, filter: { before?: number;
   const readable = collections.filter((c) => scopeFor(actor.permissions, c, "read") === "all").map((c) => `record:${c}`);
   if (scopeFor(actor.permissions, "actions", "read") === "all") readable.push("commitment");
   if (actor.permissions.resources.issues?.read === "all") readable.push("flag");
+  if (scopeFor(actor.permissions, "kpis", "read") === "all") readable.push("kpi", "kpi_reading", "scorecard");
+  if (scopeFor(actor.permissions, "opportunities", "read") === "all") readable.push("contract", "contract_period", "contract_pack");
   const size = filter.limit ?? 50;
   return withTenant(db, actor, async (tx) => {
     const rows = await tx.query<AuditRow>(
       `select a.id::text as id, a.at, a.action, a.entity, a.entity_id as "entityId", m.display_name as actor, a.before, a.after
        from audit_log a left join membership m on m.id = a.actor_id
-       where ((a.entity not like 'record:%' and a.entity not in ('commitment', 'flag')) or a.entity = any($1::text[])) and ($2::bigint is null or a.id < $2) and ($3::text is null or a.entity = $3)
+       where ((a.entity not like 'record:%' and a.entity not in ('commitment', 'flag', 'kpi', 'kpi_reading', 'scorecard', 'contract', 'contract_period', 'contract_pack', 'tracker', 'tracker_row')) or a.entity = any($1::text[])
+         -- Private trackers stay private here too.
+         or (a.entity in ('tracker', 'tracker_row') and exists (select 1 from tracker t where t.audience = 'everyone' and t.id = coalesce(coalesce(a.after, a.before)->>'tracker_id', a.entity_id)))) and ($2::bigint is null or a.id < $2) and ($3::text is null or a.entity = $3)
        order by a.id desc limit $4`, [readable, filter.before ?? null, filter.kind ?? null, size + 1]);
     const names = await namesFor(tx, rows);
     const shown = (field: string, value: unknown) => (references.has(field) && typeof value === "string" ? names.get(value) ?? value : value ?? null);

@@ -7,6 +7,8 @@ import { Flag, flagNote } from "./flags";
 import { lineOf, logEvent, Note, notify } from "./notify";
 import { addDays, businessDaysBetween, DAY, dateIn, getPolicy, isDay, isWorkday, Policy, timeIn, utc } from "./policy";
 import { withTenant } from "./tenancy";
+import { runContracts } from "./contracts";
+import { runKpis } from "./kpis";
 import { runUpdates } from "./updates";
 
 const LOCK_MINUTES = 5;
@@ -51,6 +53,8 @@ async function scanTenant(db: Database, tenantId: string, now: Date): Promise<nu
     await announceDue(tx, tenantId, now);
     if (awake) created += await remindAcknowledgements(tx, tenantId, now);
     created += await runUpdates(tx, tenantId, now, awake);
+    created += await runKpis(tx, tenantId, timezone, now, awake);
+    if (awake) created += await runContracts(tx, tenantId, today);
     const rows = await tx.query<Work>(
       `select r.collection, r.id, r.data->>'title' as title, left(r.data->>'dueDate', 10) as due, r.data->>'dueTime' as due_time, r.data->>'priority' as priority, r.owner_id, m.display_name as owner_name, coalesce(m.status = 'active', false) as owner_active,
          c.ref, c.state, c.assigned_by, c.assigned_at, c.approver_id, c.escalate_to, c.submitted_at, false as escalated

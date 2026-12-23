@@ -22,8 +22,10 @@
     "pg": "^8.23.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "read-excel-file": "^9.3.32",
     "recharts": "^3.10.0",
     "server-only": "^0.0.1",
+    "write-excel-file": "^4.1.23",
     "zod": "^4.6.7"
   },
   "devDependencies": {

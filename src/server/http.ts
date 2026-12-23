@@ -30,7 +30,7 @@ export async function currentActor(request: Request, db: Database): Promise<Acto
 }
 
 export function errorResponse(error: unknown): Response {
-  if (error instanceof AppError) return Response.json({ ok: false, error: error.message, code: error.code }, { status: error.status });
+  if (error instanceof AppError) return Response.json({ ok: false, error: error.message, code: error.code, problems: (error as { problems?: unknown }).problems }, { status: error.status });
   if (error instanceof ZodError) return Response.json({ ok: false, error: error.issues[0]?.message ?? "Invalid request.", code: "invalid" }, { status: 400 });
   if (error instanceof SyntaxError) return Response.json({ ok: false, error: "Invalid JSON body.", code: "invalid" }, { status: 400 });
   if ((error as { code?: string } | null)?.code === "23505") return Response.json({ ok: false, error: "That already exists.", code: "exists" }, { status: 409 });
