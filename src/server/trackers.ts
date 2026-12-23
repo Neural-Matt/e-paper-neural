@@ -74,7 +74,7 @@ export interface RowProblem { row: number; errors: string[] }
 const MAX_ROWS = 20_000;
 
 /** All or nothing: every problem is reported by row, and nothing is saved until all rows are valid. */
-async function writeRows(tx: Tx, actor: Actor, t: Pick<Tracker, "id" | "fields" | "key_field">, rows: RowInput[]) {
+export async function writeRows(tx: Tx, actor: Actor, t: Pick<Tracker, "id" | "fields" | "key_field">, rows: RowInput[], show = 200) {
   const inputs = t.fields.filter((f) => f.type !== "formula"), problems: RowProblem[] = [];
   const keyOf = (data: Row) => (t.key_field && data[t.key_field] !== null && data[t.key_field] !== undefined ? String(data[t.key_field]).trim().toLowerCase() : null);
   const existing = await tx.query<{ id: string; data: Row; version: number }>("select id, data, version from tracker_row where tracker_id = $1 and deleted_at is null for update", [t.id]);
@@ -103,7 +103,7 @@ async function writeRows(tx: Tx, actor: Actor, t: Pick<Tracker, "id" | "fields" 
     if (errors.length) problems.push({ row: i + 1, errors });
     return { target: target?.id, data };
   });
-  if (problems.length) return { problems: problems.slice(0, 200), created: 0, updated: 0 };
+  if (problems.length) return { problems: problems.slice(0, show), created: 0, updated: 0 };
   const fresh = ready.filter((r) => !r.target), changed = ready.filter((r) => r.target);
   if (existing.length + fresh.length > MAX_ROWS) throw new AppError(400, `A tracker can hold up to ${MAX_ROWS.toLocaleString("en-GB")} rows.`);
   if (fresh.length) await tx.query("insert into tracker_row(tenant_id, tracker_id, data, created_by, updated_by) select $1, $2, v, $4, $4 from jsonb_array_elements($3::jsonb) with ordinality as x(v, n) order by n", [actor.tenantId, t.id, JSON.stringify(fresh.map((r) => r.data)), actor.membershipId]);

@@ -95,6 +95,7 @@ export async function raiseIn(tx: Tx, actor: Actor, input: z.infer<typeof raiseS
   const confidential = input.confidential || alwaysConfidential.includes(input.category);
   if (input.implicated.length && !confidential) throw new AppError(400, "Only confidential reports name the people involved.");
   if (input.ownerId && input.implicated.includes(input.ownerId)) throw new AppError(400, "Someone named in the report cannot handle it.");
+  if (confidential && input.ownerId === actor.membershipId) throw new AppError(400, "Someone else has to handle a confidential report you raise.");
   if (input.implicated.includes(actor.membershipId)) throw new AppError(400, "You cannot name yourself in a report you raise.");
   if (input.relatedCollection || input.relatedId) {
     if (!collections.includes(input.relatedCollection as CollectionKey)) throw new AppError(400, "Unknown record type.");

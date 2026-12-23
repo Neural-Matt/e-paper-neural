@@ -7,6 +7,8 @@ import { Flag, flagNote } from "./flags";
 import { lineOf, logEvent, Note, notify } from "./notify";
 import { addDays, businessDaysBetween, DAY, dateIn, getPolicy, isDay, isWorkday, Policy, timeIn, utc } from "./policy";
 import { withTenant } from "./tenancy";
+import { runBriefs } from "./briefs";
+import { runConnectors } from "./connect";
 import { runContracts } from "./contracts";
 import { runFlows } from "./flow";
 import { runDocuments } from "./knowledge";
@@ -245,7 +247,10 @@ export async function tick(db: Database, now = new Date(), budgetMs = 40_000) {
   const summary = { organisations: 0, notifications: 0, errors: 0, email: { sent: 0, retrying: 0, failed: 0 }, emailConfigured: emailProvider() !== null };
   for (const tenant of await db.query<{ id: string }>("select id from tenant")) {
     try {
+      // Fresh data first, then reminders, then briefs that describe both.
+      await runConnectors(db, tenant.id, now, deadline - budgetMs / 2);
       summary.notifications += await scanTenant(db, tenant.id, now);
+      summary.notifications += await runBriefs(db, tenant.id, now, deadline - budgetMs / 4);
       summary.organisations++;
     } catch (error) {
       // One organisation's bad data must not stop reminders for the others.

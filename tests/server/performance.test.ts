@@ -154,7 +154,7 @@ describe("contracts", () => {
     expect(await db.query("select title from notification where kind = 'contract' and membership_id = $1", [hugo.membershipId])).toHaveLength(2);
   });
   it("shows a client only what was shared with them", async () => {
-    const secret = await raiseFlag(db, ceo, raiseSchema.parse({ title: "Private matter", category: "Confidential Concern", severity: "P3", ownerId: ceo.membershipId }));
+    const secret = await raiseFlag(db, ceo, raiseSchema.parse({ title: "Private matter", category: "Confidential Concern", severity: "P3", ownerId: hugo.membershipId }));
     const open = await raiseFlag(db, ceo, raiseSchema.parse({ title: "Slow replies", category: "Customer Escalation", severity: "P3" }));
     await expect(pack(ceo, { action: "prepare", contractId: id, title: "Review", from: lastMonth, to: month, issueIds: [secret.id] })).rejects.toMatchObject({ status: 404 });
     const made = await pack(ceo, { action: "prepare", contractId: id, title: "Review", from: lastMonth, to: month, issueIds: [open.id] });

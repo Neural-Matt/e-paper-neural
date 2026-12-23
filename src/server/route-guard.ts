@@ -33,7 +33,7 @@ export function isPrivateAddress(ip: string) {
 export async function assertPublicUrl(value: string) {
   if (process.env.NODE_ENV !== "production" || process.env.AI_ALLOW_PRIVATE_HOSTS === "true") return;
   const url = URL.canParse(value) ? new URL(value) : null;
-  if (!url || url.protocol !== "https:") throw new AppError(400, "The AI address must start with https://.");
+  if (!url || url.protocol !== "https:") throw new AppError(400, "The address must start with https://.");
   const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true }).catch(() => []);
-  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new AppError(400, "That AI address cannot be used.");
+  if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new AppError(400, "That address cannot be used.");
 }

@@ -39,7 +39,7 @@ const runColumns = "r.id, r.workflow_id, r.ref, r.name, r.fields, r.steps, r.dat
 const insider = (actor: Actor) => scopeFor(actor.permissions, "users", "read") === "all";
 
 /** The access a member has right now, for automatic steps that run on their behalf. */
-async function actorIn(tx: Tx, tenantId: string, memberId: string): Promise<Actor | null> {
+export async function actorIn(tx: Tx, tenantId: string, memberId: string): Promise<Actor | null> {
   const [m] = await tx.query<{ user_id: string; display_name: string; role_key: string; permissions: PermissionSet; org_unit_id: string | null }>("select m.user_id, m.display_name, m.role_key, r.permissions, m.org_unit_id from membership m join role r on r.key = m.role_key where m.id = $1 and m.status = 'active'", [memberId]);
   if (!m) return null;
   const units = await tx.query<{ name: string }>("with recursive tree as (select id, name from org_unit where id = $1 union select o.id, o.name from org_unit o join tree on o.parent_id = tree.id) select name from tree", [m.org_unit_id]);

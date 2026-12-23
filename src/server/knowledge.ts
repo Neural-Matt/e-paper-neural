@@ -125,8 +125,8 @@ export function readDocument(db: Database, actor: Actor, documentId: string, ver
 }
 /** Approved, current sections this person may read, best match first. Used by search and by Ask Titan for citations. */
 export async function searchSections(tx: Tx, actor: Actor, query: string, max = 10) {
-  return tx.query<{ documentId: string; title: string; kind: string; version: number; heading: string; body: string }>(
-    `select d.id as "documentId", d.title, d.kind, s.version, s.heading, s.body from document_section s join document d on d.id = s.document_id, websearch_to_tsquery('english', $4) q
+  return tx.query<{ documentId: string; title: string; kind: string; version: number; heading: string; body: string; classification: string }>(
+    `select d.id as "documentId", d.title, d.kind, s.version, s.heading, s.body, d.classification from document_section s join document d on d.id = s.document_id, websearch_to_tsquery('english', $4) q
      where ${readerSql} and (d.expires_on is null or d.expires_on >= $6) and (s.words @@ q or to_tsvector('english', d.title) @@ q) order by ts_rank(s.words, q) desc, d.title, s.position limit $5`, [...readerArgs(actor), query, max, await today(tx)]);
 }
 export async function runDocuments(tx: Tx, tenantId: string, now: string): Promise<number> {
