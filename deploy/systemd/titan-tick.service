@@ -1,0 +1,10 @@
+[Unit]
+Description=Titan reminders, escalations, briefs and data connections
+After=titan.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/titan/titan.env
+# The secret goes in through standard input, so it never shows in the list of running programs.
+# The double dollar leaves it to the shell; systemd would otherwise write it into the command.
+ExecStart=/bin/sh -c 'printf "header = \\"Authorization: Bearer %%s\\"\\n" "$$CRON_SECRET" | curl -fsS -m 120 -o /dev/null -K - http://127.0.0.1:3000/api/cron/tick'

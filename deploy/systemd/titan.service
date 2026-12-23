@@ -1,0 +1,21 @@
+[Unit]
+Description=Titan Brief
+After=network-online.target postgresql.service
+Wants=network-online.target
+ConditionPathExists=/opt/titan/current/server.js
+
+[Service]
+User=titan
+EnvironmentFile=/etc/titan/titan.env
+WorkingDirectory=/opt/titan/current
+ExecStart=/opt/titan/current/bin/node --max-old-space-size=384 server.js
+Restart=always
+RestartSec=3
+CacheDirectory=titan
+ProtectSystem=strict
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

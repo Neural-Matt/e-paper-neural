@@ -1,0 +1,31 @@
+name: Release
+# Started by hand: Actions, Release, Run workflow. It publishes a version that the server can install with "sudo titan-update".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as v1.0.0
+        required: true
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck && npm test
+      - run: bash deploy/package.sh "$VERSION"
+        env:
+          NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ vars.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+          NEXT_PUBLIC_MS_CLIENT_ID: ${{ vars.NEXT_PUBLIC_MS_CLIENT_ID }}
+      - run: sudo TITAN_THROWAWAY_MACHINE=yes bash deploy/rehearse.sh "dist/titan-$VERSION.tar.gz"
+      - run: gh release create "$VERSION" dist/titan-"$VERSION".tar.gz dist/titan-"$VERSION".tar.gz.sha256 --target "$GITHUB_SHA" --title "Titan Brief $VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

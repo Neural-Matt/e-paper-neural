@@ -1,0 +1,4 @@
+# Server scripts must keep Unix line endings, even when checked out on Windows.
+*.sh text eol=lf
+deploy/** text eol=lf
+db/migrations/*.sql text eol=lf

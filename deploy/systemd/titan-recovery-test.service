@@ -1,0 +1,11 @@
+[Unit]
+Description=Prove that the latest Titan backup can be restored
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+ExecStart=/usr/local/sbin/titan-recovery-test
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
