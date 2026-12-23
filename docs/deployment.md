@@ -25,6 +25,8 @@ sudo titan-update
 ```
 The setup installs PostgreSQL and Caddy (which handles HTTPS), turns on the firewall and automatic security updates, adds swap space, creates its own secrets, and schedules the background work. It can be run again without losing anything.
 
+**No domain yet?** Use the name Linode gives the server, such as `172-0-2-1.ip.linodeusercontent.com`. It already points there and can have HTTPS. To move to your own domain later, add the A record and run `setup-server.sh` again with the new name. Data and secrets are kept, but people have to sign in again.
+
 ### 4. Create your organisation
 ```bash
 sudo grep TITAN_SETUP_CODE /etc/titan/titan.env

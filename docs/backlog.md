@@ -11,7 +11,7 @@ Nothing here is called production-ready yet: it has not run on the real server w
 | Roles, record access, export permission | tested | Exports are recorded in the audit log. Someone who can see a record can still copy it by hand |
 | Audit trail, administration | tested | |
 | Background work (Scenario I) | tested | |
-| Backups, recovery (Scenario K), health check | tested | Rehearsed on a clean Ubuntu 24.04 on 23 December 2026: setup, HTTPS, backup, loss of the whole database, recovery in seconds with a very small database, update, and undoing a broken update. The undo step was corrected and retested on the same machine. Not yet tried on the Linode, with a public certificate, or with outside copies of backups |
+| Backups, recovery (Scenario K), health check | tested | The full rehearsal passed in one run on a clean Ubuntu 24.04 on 23 December 2026. Installed on the Linode the same day: public certificate, backup, recovery test and restart all worked. Outside copies of backups are not set up yet |
 
 ## Phase 2: Communication and accountability
 | Item | Status |
@@ -86,7 +86,7 @@ Postponed by the owner on 23 December 2026: plans and licences, load testing, ou
 - Not load tested. One small server has no spare: if it is down, Titan is down.
 
 ## Next
-1. Put it on the Linode, with the owner's domain. Try real email.
+1. Set up outside backup copies and real email on the Linode, and move it to the owner's domain.
 2. Invite a small pilot group and fix what they find.
 3. Build the first ready-made connector that the pilot actually needs.
 4. An outside security review before wide use.

@@ -5,7 +5,7 @@ Branch `feat/enterprise-foundation`, 18 commits ahead of the live site when this
 ## True of every phase
 - **Existing features kept:** without a database Titan still works as before, in one browser. A browser check of that version passed on 23 December (8 checks, no page errors). No user data was deleted.
 - **Files:** 301 added and 32 changed across all phases, none deleted.
-- **Database:** 10 migrations. They add tables and columns, and remove none. None has been applied to a live database.
+- **Database:** 10 migrations. They add tables and columns, and remove none. They were first applied to the Linode database, which was empty, on 23 December.
 - **Automated tests:** 173 passed, 0 failed, 1 skipped (`network.test.ts`, which needs its own database server). The counts under each phase are from before the access changes.
 - **Browser tests:** repeated later on 23 December after the access changes described at the end. All passed.
 - **Simulated in tests:** AI answers, outside systems and email providers are stand-ins. No live one has been used.
@@ -15,7 +15,7 @@ Branch `feat/enterprise-foundation`, 18 commits ahead of the live site when this
 - **Files:** `src/server` (auth, tenancy, permissions, records, admin, worker), `src/app/administration`, `src/app/(account)`, `deploy`.
 - **Database:** 0001, 0002, 0009.
 - **Tests:** 76 automated passed, 1 skipped. The older Phase 1 browser tests were not repeated after later phases.
-- **Server rehearsal:** on a clean Ubuntu 24.04 with real PostgreSQL 16, every step passed except the last, undoing a broken update. The old version came back, but the script did not wait for it. That was fixed and the step passed when repeated on the same machine. The whole rehearsal has not yet passed in one uninterrupted run.
+- **Server rehearsal:** on a clean Ubuntu 24.04 with real PostgreSQL 16, every step passed except the last, undoing a broken update. The old version came back, but the script did not wait for it. That was fixed and the step passed when repeated on the same machine. The whole rehearsal later passed in one uninterrupted run, with migration 0010, and Titan was installed on the Linode.
 - **Security:** separation is enforced in code and by the database. Backups kept on the server are not encrypted.
 - **Needed from outside:** domain, Linode, email provider.
 - **Limits:** one server with no spare. Up to 6 hours of work could be lost between backups.
@@ -71,8 +71,7 @@ Branch `feat/enterprise-foundation`, 18 commits ahead of the live site when this
 Postponed by the owner. Not started.
 
 ## Recommended next
-1. Put it on the Linode with a domain, then try real email and an outside copy of a backup.
+1. On the Linode, set up a domain, real email and an outside copy of a backup.
 2. Run a small pilot.
-3. Repeat the full server rehearsal in one run, with migration 0010, before the first release.
 
 The remaining work and all known limits are in [backlog.md](backlog.md).
