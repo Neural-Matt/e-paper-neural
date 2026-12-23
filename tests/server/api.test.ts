@@ -156,6 +156,20 @@ describe("outbound address checks", () => {
   });
 });
 
+describe("exports and health", () => {
+  it("needs the permission, and records each download in the audit log", async () => {
+    const { POST } = await import("@/app/api/v1/exports/route"), ask = (cookie: string) => call(POST, "POST", "/api/v1/exports", { cookie, body: { name: "Actions", rows: 3 } });
+    expect((await ask(alice)).status).toBe(200); expect((await ask(emma)).status).toBe(403);
+    expect(await holder.db!.query("select after->>'name' as name from audit_log where entity = 'data_export'")).toEqual([{ name: "Actions" }]);
+  });
+  it("reports a scheduler that has not run or has stopped", async () => {
+    const { GET } = await import("@/app/api/health/route"), beat = (sql: string) => holder.db!.query(sql);
+    await beat("delete from heartbeat"); expect((await GET()).status).toBe(503);
+    await beat("insert into heartbeat(name, at) values ('tick', now())"); expect(await (await GET()).json()).toEqual({ ok: true, database: "ok", scheduler: "ok" });
+    await beat("update heartbeat set at = now() - interval '2 hours'"); expect(await (await GET()).json()).toMatchObject({ ok: false, scheduler: "late" });
+  });
+});
+
 describe("sign-in limits", () => {
   it("stops guessing at one account, however it is typed, without blocking others", async () => {
     const tries: number[] = [];

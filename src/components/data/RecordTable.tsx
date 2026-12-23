@@ -1,5 +1,6 @@
 "use client";
 
+import { useExport } from "@/components/data/use-export";
 import { ReactNode, useMemo, useState } from "react";
 import { Download, Pencil, Plus, Search } from "lucide-react";
 import { CollectionKey } from "@/data/types";
@@ -44,6 +45,7 @@ export function RecordTable({
   toolbar?: ReactNode;
 }) {
   const { data } = useDemoStore();
+  const exporter = useExport();
   const schema = schemas[collection];
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<EditorTarget | null>(null);
@@ -70,13 +72,15 @@ export function RecordTable({
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter" aria-label={`Filter ${schema.label}`} className="w-32 bg-transparent text-xs outline-none" />
           </label>
         ) : null}
-        <button
-          className="btn btn-sm no-print"
-          title="Export CSV"
-          onClick={() => downloadText(`${collection}.csv`, toCsv(source, ["id", ...schema.fields.map((f) => f.key)]))}
-        >
-          <Download className="h-3.5 w-3.5" /> CSV
-        </button>
+        {exporter.allowed ? (
+          <button
+            className="btn btn-sm no-print"
+            title="Export CSV"
+            onClick={() => void exporter.run({ name: schema.label, rows: source.length }, () => downloadText(`${collection}.csv`, toCsv(source, ["id", ...schema.fields.map((f) => f.key)])))}
+          >
+            <Download className="h-3.5 w-3.5" /> CSV
+          </button>
+        ) : null}
         <button className="btn btn-sm btn-primary no-print" onClick={() => setEditing({ collection, record: null })}>
           <Plus className="h-3.5 w-3.5" /> Add {schema.singular}
         </button>

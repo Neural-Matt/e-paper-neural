@@ -1,5 +1,6 @@
 "use client";
 
+import { useExport } from "@/components/data/use-export";
 import { DragEvent, useMemo, useState } from "react";
 import { CloudUpload, FileDown, RefreshCw, Upload } from "lucide-react";
 import { RecordEditor, EditorTarget } from "@/components/data/RecordEditor";
@@ -58,7 +59,8 @@ function coerce(schema: CollectionSchema, key: string, raw: string): unknown {
 
 export default function DataSourcesPage() {
   const { pushToast } = useToast();
-  const { data, dataQuality, upsertRecord, upsertMany } = useDemoStore();
+  const { shared, data, dataQuality, upsertRecord, upsertMany } = useDemoStore();
+  const exporter = useExport();
   const [manager, setManager] = useState<CollectionKey>("tasks");
   const [editing, setEditing] = useState<EditorTarget | null>(null);
   const [file, setFile] = useState<{ name: string; rows: string[][] } | null>(null);
@@ -299,12 +301,11 @@ export default function DataSourcesPage() {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-semibold">Data manager</h3>
-          <button
-            className="btn btn-sm"
-            onClick={() => downloadText(`titan-workspace-${localDate()}.json`, JSON.stringify(data, null, 2), "application/json")}
-          >
+          {exporter.allowed ? (
+            <button className="btn btn-sm" onClick={() => void exporter.run({ name: "Everything I can see", rows: shared?.records.length ?? 0 }, () => downloadText(`titan-workspace-${localDate()}.json`, JSON.stringify(data, null, 2), "application/json"))}>
             <FileDown className="h-3.5 w-3.5" /> Back up everything (JSON)
           </button>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {collections.map((c) => (

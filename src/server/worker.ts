@@ -260,5 +260,7 @@ export async function tick(db: Database, now = new Date(), budgetMs = 40_000) {
   }
   // Without a provider jobs stay queued, rather than burning their retries.
   if (summary.emailConfigured) summary.email = await runJobs(db, deadline);
+  // The health check reads this, so a scheduler that stops is noticed.
+  await db.query("insert into heartbeat(name, at, detail) values ('tick', $1, $2::jsonb) on conflict (name) do update set at = excluded.at, detail = excluded.detail", [now, JSON.stringify(summary)]);
   return summary;
 }

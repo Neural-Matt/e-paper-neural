@@ -10,6 +10,7 @@ import { matches, Filter } from "@/lib/tracker";
 import { api, WorkspacePayload } from "@/state/shared-sync";
 import { Dashboard } from "./Dashboard";
 import { Design } from "./Design";
+import { useExport } from "@/components/data/use-export";
 import { exportCsv, exportExcel } from "./export";
 import { ImportRows } from "./ImportPanel";
 import { RowDrawer } from "./RowDrawer";
@@ -21,6 +22,7 @@ import { BoardView, CalendarView, TimelineView } from "./Views";
 type View = "table" | "board" | "calendar" | "timeline" | "dashboard";
 
 export function TrackerScreen({ id, shared, startInDesign }: { id: string; shared: WorkspacePayload; startInDesign: boolean }) {
+  const exporter = useExport();
   const { data, error, reload } = useLoad<TrackerData>(`/api/v1/trackers?id=${encodeURIComponent(id)}`);
   const [view, setView] = useState<View>("table");
   const [panel, setPanel] = useState<"design" | "import" | null>(startInDesign ? "design" : null);
@@ -83,8 +85,8 @@ export function TrackerScreen({ id, shared, startInDesign }: { id: string; share
               {manages ? <button type="button" className="btn" onClick={() => setPanel("design")}>Design</button> : null}
               {mayExport ? (
                 <>
-                  <button type="button" className="btn" disabled={action.busy} onClick={() => void action.run(() => exportExcel(tracker.name, fields, filtered, links))}>Export to Excel</button>
-                  <button type="button" className="btn" onClick={() => exportCsv(tracker.name, fields, filtered, links)}>Export CSV</button>
+                  <button type="button" className="btn" disabled={action.busy} onClick={() => void action.run(() => exporter.run({ name: tracker.name, rows: filtered.length, trackerId: tracker.id }, () => exportExcel(tracker.name, fields, filtered, links)))}>Export to Excel</button>
+                  <button type="button" className="btn" onClick={() => void exporter.run({ name: tracker.name, rows: filtered.length, trackerId: tracker.id }, () => exportCsv(tracker.name, fields, filtered, links))}>Export CSV</button>
                   <button type="button" className="btn" onClick={print}>Print or save as PDF</button>
                 </>
               ) : null}

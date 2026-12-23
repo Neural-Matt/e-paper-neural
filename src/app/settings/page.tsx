@@ -1,5 +1,6 @@
 "use client";
 
+import { useExport } from "@/components/data/use-export";
 import { localDate } from "@/lib/date";
 import Link from "next/link";
 import { useState } from "react";
@@ -27,6 +28,7 @@ const presets: Array<{ name: string; note: string; config: AiConfig; keyHint: st
 
 export default function SettingsPage() {
   const { shared, settings, updateSettings, resetDemoData, replaceWorkspace, data } = useDemoStore();
+  const exporter = useExport();
   const { startGuidedDemo } = useUiPreferences();
   const { pushToast } = useToast();
   const ai = useAi();
@@ -238,9 +240,11 @@ export default function SettingsPage() {
           {shared ? "Records you can see in your organisation's shared workspace" : "Your data is saved in this browser"}: {data.actions.length} actions, {data.projects.length} projects, {data.opportunities.length} deals.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <button className="btn" onClick={() => downloadText(`titan-workspace-${localDate()}.json`, JSON.stringify(data, null, 2), "application/json")}>
+          {exporter.allowed ? (
+            <button className="btn" onClick={() => void exporter.run({ name: "Everything I can see", rows: shared?.records.length ?? 0 }, () => downloadText(`titan-workspace-${localDate()}.json`, JSON.stringify(data, null, 2), "application/json"))}>
             <Download className="h-4 w-4" /> Back up (JSON)
           </button>
+          ) : null}
           <label className="btn cursor-pointer">
             <Upload className="h-4 w-4" /> Restore backup
             <input

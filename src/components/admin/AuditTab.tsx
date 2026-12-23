@@ -14,7 +14,7 @@ interface Page { entries: Entry[]; next: number | null }
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const words = (field: string) => capital(field.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
 
-const adminEntities: Record<string, string> = { membership: "Member", invitation: "Invitation", org_unit: "Department", role: "Role", tenant: "Organisation" };
+const adminEntities: Record<string, string> = { membership: "Member", invitation: "Invitation", org_unit: "Department", role: "Role", tenant: "Organisation", data_export: "Export", brief_schedule: "Automatic brief" };
 const entityLabel = (entity: string) =>
   adminEntities[entity] ?? capital(schemas[entity.replace("record:", "") as keyof typeof schemas]?.singular ?? words(entity.replace("record:", "")));
 
