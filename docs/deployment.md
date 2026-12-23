@@ -4,7 +4,7 @@
 
 What you need: a Linode with Ubuntu 24.04 (1 GB of memory is the smallest that is planned for), and a domain or subdomain. Sign-in needs HTTPS, and HTTPS needs a domain.
 
-Every step below was written to be rehearsed by `deploy/rehearse.sh`. See the results in [backlog.md](backlog.md).
+Setup, updates, backup and recovery are rehearsed by `deploy/rehearse.sh` on a throwaway Ubuntu. See the results and what is still untried in [backlog.md](backlog.md).
 
 ### 1. Before you start
 1. In Linode, add your SSH public key when creating the server. Turn on Linode's own Backups service as a second safety net.
@@ -13,6 +13,8 @@ Every step below was written to be rehearsed by `deploy/rehearse.sh`. See the re
 
 ### 2. Publish a version
 On GitHub: **Actions**, **Release**, **Run workflow**, and give a version such as `v1.0.0`. GitHub runs the tests, builds the app, rehearses a whole server, and publishes the file only if all of that works. The app is not built on the server, because 1 GB of memory is too little for that.
+
+**Without GitHub Actions**, for example while the account is locked: on any 64-bit Linux computer (WSL counts) with Node 24, run `npm ci && bash deploy/package.sh v1.0.0`. Copy both files from `dist` to the server with `scp`, then in step 3 run `sudo titan-install-release titan-v1.0.0.tar.gz` in place of `sudo titan-update`.
 
 ### 3. Set up the server
 ```bash

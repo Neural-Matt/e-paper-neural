@@ -21,7 +21,9 @@ use "$release"
 if ! healthy; then
   journalctl -u titan.service -n 30 --no-pager >&2
   # Database changes only ever add things, so the previous version still works with them.
-  if [[ -d "$previous" ]]; then use "$previous"; echo "The new version did not start, so the previous one is running again." >&2; else echo "Titan did not start." >&2; fi
+  if [[ ! -d "$previous" ]]; then echo "Titan did not start." >&2; exit 1; fi
+  use "$previous"
+  if healthy; then echo "The new version did not start, so the previous one is running again." >&2; else echo "Neither the new version nor the previous one started. See: journalctl -u titan" >&2; fi
   exit 1
 fi
 systemctl start titan-tick.service || echo "The background work did not run. See: journalctl -u titan-tick" >&2

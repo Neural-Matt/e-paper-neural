@@ -11,7 +11,7 @@ Nothing here is called production-ready yet: it has not run on the real server w
 | Roles, record access, export permission | tested | Exports are recorded in the audit log. Someone who can see a record can still copy it by hand |
 | Audit trail, administration | tested | |
 | Background work (Scenario I) | tested | |
-| Backups, recovery (Scenario K), health check | see below | `deploy/rehearse.sh` |
+| Backups, recovery (Scenario K), health check | tested | Rehearsed on a clean Ubuntu 24.04 on 23 December 2026: setup, HTTPS, backup, loss of the whole database, recovery in seconds with a very small database, update, and undoing a broken update. The undo step was corrected and retested on the same machine. Not yet tried on the Linode, with a public certificate, or with outside copies of backups |
 
 ## Phase 2: Communication and accountability
 | Item | Status |
