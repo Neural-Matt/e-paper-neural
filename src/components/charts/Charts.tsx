@@ -37,7 +37,12 @@ const legendProps = { iconType: "plainline" as const, iconSize: 14, wrapperStyle
 
 const moneyFormatter = (v: unknown) => (typeof v === "number" ? money(v) : String(v ?? ""));
 
+function NoHistory() {
+  return <p className="flex h-full items-center justify-center text-center text-sm text-[var(--ink-3)]">No history recorded yet.</p>;
+}
+
 export function RevenueTargetChart({ data }: { data: Array<{ month: string; target: number; actual: number }> }) {
+  if (!data.length) return <NoHistory />;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -101,6 +106,7 @@ export function KpiTrendChart({
     ["operations", "Operations"],
     ["projects", "Projects"],
   ];
+  if (!data.length) return <NoHistory />;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -118,6 +124,7 @@ export function KpiTrendChart({
 }
 
 export function BudgetActualChart({ data }: { data: Array<{ month: string; budget: number; actual: number }> }) {
+  if (!data.length) return <NoHistory />;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barGap={2}>
@@ -134,6 +141,7 @@ export function BudgetActualChart({ data }: { data: Array<{ month: string; budge
 }
 
 export function RevenueTrendChart({ data }: { data: Array<{ month: string; value: number }> }) {
+  if (!data.length) return <NoHistory />;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <AreaChart data={data} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>

@@ -84,8 +84,8 @@ async function open(): Promise<Database> {
   if (!databaseConfigured()) throw new Error("No database configured. Set DATABASE_URL.");
   const { PGlite } = await import("@electric-sql/pglite");
   const { migrate } = await import("./migrate");
-  const dir = path.join(process.cwd(), ".data", "pglite");
-  mkdirSync(dir, { recursive: true });
+  const dir = process.env.TITAN_LOCAL_DB_DIR || path.join(/*turbopackIgnore: true*/ process.cwd(), ".data", "pglite");
+  mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
   const db = fromPglite(await PGlite.create(dir));
   await migrate(db);
   return db;

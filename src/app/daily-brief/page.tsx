@@ -109,7 +109,7 @@ export default function DailyBriefPage() {
             <span>{readingMinutes} min read</span>
             <span>{data.dataSources.length} source systems</span>
             <span>{rankedSignals.length} signals detected</span>
-            <span>Health {health.overall}/100</span>
+            <span>{health.overall === null ? "Health: no data" : `Health ${health.overall}/100`}</span>
           </div>
         </header>
 

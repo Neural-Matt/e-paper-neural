@@ -76,7 +76,7 @@ create table membership (
   foreign key (tenant_id, manager_id) references membership(tenant_id, id),
   check (manager_id is distinct from id)
 );
-create unique index membership_user on membership(tenant_id, user_id) where user_id is not null;
+create unique index membership_user on membership(tenant_id, user_id) where user_id is not null and status <> 'removed';
 -- Work is assigned by display name in the existing screens, so names must identify one person.
 create unique index membership_name on membership(tenant_id, lower(display_name)) where status <> 'removed';
 create unique index membership_email on membership(tenant_id, lower(email)) where status <> 'removed';
@@ -175,5 +175,6 @@ create policy tenant_isolation on tenant to titan_app
 grant select, update on tenant to titan_app;
 grant select, insert, update on record, membership, invitation, notification to titan_app;
 grant select, insert, update, delete on org_unit, role, member_state to titan_app;
-grant select, insert on audit_log to titan_app;
+-- Audit rows come only from the trigger, so request code cannot write false entries.
+grant select on audit_log to titan_app;
 grant insert on job to titan_app;

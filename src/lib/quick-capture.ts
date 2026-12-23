@@ -31,7 +31,7 @@ function plusDays(days: number, from = new Date()) {
 export function people(data: DemoDataBundle, currentUser: string) {
   const names = new Map<string, string>(); // full name -> department
   data.users.forEach((u) => names.set(u.name, u.department));
-  data.departments.forEach((d) => names.has(d.owner) || names.set(d.owner, d.name));
+  data.departments.forEach((d) => !d.owner || names.has(d.owner) || names.set(d.owner, d.name));
   if (currentUser && !names.has(currentUser)) names.set(currentUser, "Executive Office");
   return names;
 }

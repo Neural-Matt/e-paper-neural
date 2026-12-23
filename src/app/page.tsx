@@ -141,7 +141,7 @@ function CommandCentre() {
         <article id="company-health" className="card card-pad">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">Company health</p>
-            <span className={cn("chip", health.overall >= 80 ? "chip-good" : health.overall >= 65 ? "chip-warn" : "chip-critical")}>{health.status}</span>
+            <span className={cn("chip", health.overall === null ? "" : health.overall >= 80 ? "chip-good" : health.overall >= 65 ? "chip-warn" : "chip-critical")}>{health.status}</span>
           </div>
           <div className="mt-4 flex items-center gap-5">
             <ScoreRing score={health.overall} label="Company health" />
@@ -158,7 +158,7 @@ function CommandCentre() {
                   </span>
                 </div>
                 <div className="mt-1.5">
-                  <MiniBar value={d.score} />
+                  {d.score === null ? null : <MiniBar value={d.score} />}
                 </div>
                 <p className="mt-1 text-xs text-[var(--ink-3)]">{d.driver}</p>
               </Link>

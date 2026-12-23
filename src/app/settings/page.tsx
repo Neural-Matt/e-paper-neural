@@ -3,6 +3,9 @@
 import { localDate } from "@/lib/date";
 import { useState } from "react";
 import { CheckCircle2, Download, Eye, EyeOff, Loader2, RotateCcw, Sparkles, Upload, XCircle } from "lucide-react";
+import { MembersCard } from "@/components/account/MembersCard";
+import { SecuritySettingsCard } from "@/components/account/SecuritySettingsCard";
+import { SharedWorkspaceCard } from "@/components/account/SharedWorkspaceCard";
 import { RecordTable } from "@/components/data/RecordTable";
 import { CalendarSettingsCard, NotificationSettingsCard } from "@/components/settings/IntegrationSettings";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -23,7 +26,7 @@ const presets: Array<{ name: string; note: string; config: AiConfig; keyHint: st
 ];
 
 export default function SettingsPage() {
-  const { settings, updateSettings, resetDemoData, replaceWorkspace, data } = useDemoStore();
+  const { shared, settings, updateSettings, resetDemoData, replaceWorkspace, data } = useDemoStore();
   const { startGuidedDemo } = useUiPreferences();
   const { pushToast } = useToast();
   const ai = useAi();
@@ -66,6 +69,7 @@ export default function SettingsPage() {
           ["#calendar", "Calendar"],
           ["#notifications", "Reminders"],
           ["#ai", "AI model"],
+          ...(shared ? [["#security", "Security"]] : []),
           ["#workspace", "Data"],
         ].map(([href, label]) => (
           <a key={href} href={href} className="whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium text-[var(--ink-2)] hover:bg-[var(--surface-2)] hover:text-[var(--ink-1)]">
@@ -76,7 +80,7 @@ export default function SettingsPage() {
 
       <section id="profile" className="card card-pad scroll-mt-28">
         <h3 className="text-sm font-semibold">Profile</h3>
-        <p className="text-xs text-[var(--ink-3)]">Used in greetings, ownership defaults and the brief header. Changes save as you type.</p>
+        <p className="text-xs text-[var(--ink-3)]">{shared ? "Set by your organisation's administrator." : "Used in greetings, ownership defaults and the brief header. Changes save as you type."}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {(
             [
@@ -88,7 +92,7 @@ export default function SettingsPage() {
           ).map(([key, label]) => (
             <label key={key} className="block">
               <span className="mb-1 block text-xs font-medium text-[var(--ink-2)]">{label}</span>
-              <input className="input" value={settings[key]} onChange={(e) => updateSettings({ [key]: e.target.value })} />
+              <input className="input" disabled={Boolean(shared)} value={settings[key]} onChange={(e) => updateSettings({ [key]: e.target.value })} />
             </label>
           ))}
         </div>
@@ -101,6 +105,10 @@ export default function SettingsPage() {
           description="Owners Titan can assign work to. Add emails so calendar invites and reminders reach them."
         />
       </section>
+
+      {shared?.member.permissions.capabilities.includes("members.manage") ? <MembersCard /> : null}
+      {shared ? <SecuritySettingsCard /> : null}
+      {shared ? <SharedWorkspaceCard /> : null}
 
       <CalendarSettingsCard />
 
@@ -217,7 +225,7 @@ export default function SettingsPage() {
       <section id="workspace" className="card card-pad scroll-mt-28">
         <h3 className="text-sm font-semibold">Workspace</h3>
         <p className="text-xs text-[var(--ink-3)]">
-          Your data is saved in this browser: {data.actions.length} actions, {data.projects.length} projects, {data.opportunities.length} deals.
+          {shared ? "Records you can see in your organisation's shared workspace" : "Your data is saved in this browser"}: {data.actions.length} actions, {data.projects.length} projects, {data.opportunities.length} deals.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button className="btn" onClick={() => downloadText(`titan-workspace-${localDate()}.json`, JSON.stringify(data, null, 2), "application/json")}>
@@ -247,7 +255,7 @@ export default function SettingsPage() {
           <button className="btn" onClick={startGuidedDemo}>
             <Sparkles className="h-4 w-4" /> Take the tour
           </button>
-          <button
+          {shared ? null : <button
             className="btn ml-auto text-[var(--critical-ink)]"
             onClick={() => {
               if (!window.confirm("Reset all data to the demo workspace? Your edits will be lost unless you back up first.")) return;
@@ -256,7 +264,7 @@ export default function SettingsPage() {
             }}
           >
             <RotateCcw className="h-4 w-4" /> Reset demo data
-          </button>
+          </button>}
         </div>
       </section>
     </div>

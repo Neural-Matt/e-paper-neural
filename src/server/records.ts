@@ -49,6 +49,7 @@ async function write(tx: Tx, actor: Actor, collection: string, input: Record<str
   const id = text(input.id) ?? crypto.randomUUID();
   if (id.length > 200) throw new AppError(400, "Record id is too long.");
   const data: Record<string, unknown> = { ...input, id };
+  if (collection === "users" && id.startsWith("member:")) throw new AppError(400, "Members are managed in Settings, under Members.");
   const json = JSON.stringify(data);
   if (Buffer.byteLength(json) > MAX_BYTES) throw new AppError(400, "Record is too large.");
 
@@ -68,7 +69,7 @@ async function write(tx: Tx, actor: Actor, collection: string, input: Record<str
 
   const ownerName = text(data.owner);
   const [owner] = ownerName
-    ? await tx.query<{ id: string }>("select id from membership where lower(display_name) = lower($1) and status = 'active'", [ownerName])
+    ? await tx.query<{ id: string }>("select id from membership where lower(display_name) = lower($1) and status <> 'removed'", [ownerName])
     : [];
   const next = { owner_id: owner?.id ?? null, department: text(data.department) ?? text(data.businessArea) };
   if (!inScope(actor, scope, next)) throw new AppError(403, "You can only save records assigned to you or your department.", "forbidden");
@@ -111,6 +112,9 @@ export function deleteRecord(db: Database, actor: Actor, collection: string, id:
     const [row] = await tx.query<Row>("select collection, id, version, data, owner_id, department, false as deleted from record where collection = $1 and id = $2 and deleted_at is null for update", [collection, id]);
     if (!row || !inScope(actor, scopeFor(actor.permissions, collection, "read"), row)) throw new AppError(404, "Record not found.", "not_found");
     if (!inScope(actor, scopeFor(actor.permissions, collection, "write"), row)) throw new AppError(403, "You cannot delete this record.", "forbidden");
+    if (collection === "decisions" && (text(row.data.status) ?? "Pending") !== "Pending" && !can(actor.permissions, "decisions.decide")) {
+      throw new AppError(403, "Only someone with decision authority can delete a decision that has been made.", "forbidden");
+    }
     await tx.query("update record set deleted_at = now(), updated_at = now(), updated_by = $3, version = version + 1 where collection = $1 and id = $2", [collection, id, actor.membershipId]);
   });
 }

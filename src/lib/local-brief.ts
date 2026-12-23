@@ -9,7 +9,7 @@ export interface LocalBrief {
 
 /** Deterministic morning brief so the page is useful with no AI provider configured. */
 export function buildLocalBrief(data: DemoDataBundle, signals: Signal[], health: HealthSummary, reviewed: string[]): LocalBrief {
-  const weakest = [...health.dimensions].sort((a, b) => a.score - b.score)[0];
+  const weakest = health.dimensions.filter((d) => d.score !== null).sort((a, b) => a.score! - b.score!)[0];
   const risks = signals.filter((s) => s.severity !== "Positive");
   const open = risks.filter((s) => !reviewed.includes(s.id));
   const lead = open[0] ?? risks[0];
@@ -17,8 +17,9 @@ export function buildLocalBrief(data: DemoDataBundle, signals: Signal[], health:
   const overdueActions = data.actions.filter((a) => a.status === "Overdue" || a.status === "Blocked").length;
 
   const headline =
-    `${data.organisationName} scores ${health.overall}/100 (${health.status.toLowerCase()}). ` +
-    `${weakest.label} is the weakest area (${weakest.score}): ${weakest.driver}. ` +
+    (weakest
+      ? `${data.organisationName} scores ${health.overall}/100 (${health.status.toLowerCase()}). ${weakest.label} is the weakest area (${weakest.score}): ${weakest.driver}. `
+      : `There is not enough data to score ${data.organisationName} yet. `) +
     `${critical} critical ${critical === 1 ? "risk" : "risks"} and ${overdueActions} stuck ${overdueActions === 1 ? "commitment" : "commitments"} need attention.`;
 
   const risk = lead

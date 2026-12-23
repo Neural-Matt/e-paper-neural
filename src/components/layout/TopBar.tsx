@@ -8,6 +8,7 @@ import { useReminders } from "@/state/reminders";
 import { usePathname } from "next/navigation";
 import { pageTitles } from "@/components/layout/navigation";
 import { SeverityDot } from "@/components/ui/SignalBits";
+import { InboxList, useInbox } from "@/components/layout/Inbox";
 import { useDemoStore } from "@/state/demo-store";
 import { useUiPreferences } from "@/state/ui-preferences";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { presentationMode, setPresentationMode, startGuidedDemo, openPalette } = useUiPreferences();
   const [bellOpen, setBellOpen] = useState(false);
   const reminders = useReminders();
-  const [bellTab, setBellTab] = useState<"tasks" | "risks">("tasks");
+  const [bellTab, setBellTab] = useState<"tasks" | "risks" | "inbox">("tasks");
+  const inbox = useInbox();
   const bellRef = useRef<HTMLDivElement>(null);
 
   const alerts = rankedSignals.filter((s) => (s.severity === "Critical" || s.severity === "High") && !reviewedSignalIds.includes(s.id)).slice(0, 8);
@@ -72,9 +74,9 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
           <div className="relative" ref={bellRef}>
             <button aria-label="Alerts" className="btn btn-ghost relative p-2" onClick={() => setBellOpen((v) => !v)}>
               <Bell className="h-4 w-4" />
-              {alerts.length + reminders.count ? (
+              {alerts.length + reminders.count + inbox.unread ? (
                 <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--critical)] px-1 text-[9px] font-bold text-white">
-                  {alerts.length + reminders.count}
+                  {alerts.length + reminders.count + inbox.unread}
                 </span>
               ) : null}
             </button>
@@ -89,9 +91,16 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
                     <button data-active={bellTab === "risks"} onClick={() => setBellTab("risks")}>
                       Risks {alerts.length}
                     </button>
+                    {inbox.enabled ? (
+                      <button data-active={bellTab === "inbox"} onClick={() => setBellTab("inbox")}>
+                        Inbox {inbox.unread}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
-                {bellTab === "tasks" ? (
+                {bellTab === "inbox" ? (
+                  <InboxList inbox={inbox} onNavigate={() => setBellOpen(false)} />
+                ) : bellTab === "tasks" ? (
                   <>
                     <ul className="max-h-80 overflow-y-auto">
                       {[...reminders.overdue, ...reminders.dueSoon].slice(0, 10).map((item) => (

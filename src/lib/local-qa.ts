@@ -57,7 +57,7 @@ function answerCore(question: string, data: DemoDataBundle, signals: Signal[]): 
     { intent: "recent_wins", keywords: ["win", "working", "momentum", "positive"] },
   ];
 
-  const names = Array.from(new Set([...data.users.map((u) => u.name), ...data.departments.map((d) => d.owner)]));
+  const names = Array.from(new Set([...data.users.map((u) => u.name), ...data.departments.map((d) => d.owner).filter(Boolean)]));
   const person = names.find((name) => q.includes(name.toLowerCase()) || q.includes(name.split(" ")[0].toLowerCase()));
   if (person) {
     const owned = data.actions.filter((a) => a.owner === person && a.status !== "Completed");

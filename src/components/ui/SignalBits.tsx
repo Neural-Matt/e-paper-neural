@@ -63,14 +63,15 @@ export function StatusChip({ status, onClick, title }: { status: string; onClick
   return <span className={cn("chip", tone)}>{content}</span>;
 }
 
-export function ScoreRing({ score, size = 112, label }: { score: number; size?: number; label?: string }) {
+export function ScoreRing({ score, size = 112, label }: { score: number | null; size?: number; label?: string }) {
   const stroke = 9;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const color = score >= 80 ? "var(--good)" : score >= 65 ? "var(--warn)" : "var(--critical)";
+  const value = score ?? 0;
+  const color = value >= 80 ? "var(--good)" : value >= 65 ? "var(--warn)" : "var(--critical)";
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90" role="img" aria-label={`${label ?? "Score"} ${score} of 100`}>
+      <svg width={size} height={size} className="-rotate-90" role="img" aria-label={score === null ? `${label ?? "Score"}: no data` : `${label ?? "Score"} ${score} of 100`}>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#eceef2" strokeWidth={stroke} />
         <circle
           cx={size / 2}
@@ -78,14 +79,14 @@ export function ScoreRing({ score, size = 112, label }: { score: number; size?: 
           r={r}
           fill="none"
           stroke={color}
-          strokeWidth={stroke}
+          strokeWidth={score === null ? 0 : stroke}
           strokeLinecap="round"
-          strokeDasharray={`${(score / 100) * c} ${c}`}
+          strokeDasharray={`${(value / 100) * c} ${c}`}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-3xl font-semibold tabular-nums text-[var(--ink-1)]">{score}</span>
-        <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-3)]">of 100</span>
+        <span className="text-3xl font-semibold tabular-nums text-[var(--ink-1)]">{score ?? "–"}</span>
+        <span className="text-[10px] font-medium uppercase tracking-wider text-[var(--ink-3)]">{score === null ? "no data" : "of 100"}</span>
       </div>
     </div>
   );

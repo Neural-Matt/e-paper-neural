@@ -1,7 +1,7 @@
 "use client";
 
 import { daysFromNow } from "@/lib/date";
-import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { users as seedUsers } from "@/data/demo-data";
 import { ActionItem, CollectionKey, DecisionItem, DemoDataBundle, Signal, WorkspaceSettings } from "@/data/types";
 import { generateSignals } from "@/lib/signal-engine";
@@ -9,10 +9,13 @@ import { buildStoryPack, rankSignals } from "@/lib/story-ranking";
 import { computeDataQualityReport } from "@/lib/data-quality";
 import { computeHealth, HealthSummary } from "@/lib/metrics";
 import { freshSeedBundle } from "@/lib/seed";
+import { bundleFrom, useSharedSync, WorkspacePayload } from "@/state/shared-sync";
 
 type CollectionItem<K extends CollectionKey> = DemoDataBundle[K][number];
 
 interface DemoStore {
+  /** Set when data lives in the company database rather than this browser. */
+  shared: WorkspacePayload | null;
   data: DemoDataBundle;
   actions: ActionItem[];
   settings: WorkspaceSettings;
@@ -79,6 +82,14 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+/** Every record in a backup, ready to send to the shared workspace. */
+export function recordsIn(bundle: DemoDataBundle) {
+  const keys: CollectionKey[] = ["users", "tasks", "actions", "projects", "opportunities", "kpis", "financeMetrics", "financeLedger", "receivables", "operationMetrics", "dataSources", "decisions"];
+  return keys.flatMap((collection) =>
+    ((bundle[collection] ?? []) as Array<{ id: string }>).filter((r) => !r.id.startsWith("member:")).map((data) => ({ collection, data })),
+  );
+}
+
 function newId(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -88,44 +99,71 @@ function newId(prefix: string) {
  * The provider renders nothing until it has read local storage in the browser.
  * Every page here is client-side and date-dependent, so this avoids server/client hydration mismatches.
  */
-export function DemoStoreProvider({ children }: { children: ReactNode }) {
+export function DemoStoreProvider({ children, initial = null }: { children: ReactNode; initial?: WorkspacePayload | null }) {
   const [hydrated, setHydrated] = useState(false);
-  const [data, setData] = useState<DemoDataBundle>(() => freshSeedBundle());
+  const [shared, setShared] = useState(initial);
+  const [data, setDataState] = useState<DemoDataBundle>(() => (initial ? bundleFrom(initial) : freshSeedBundle()));
+  // Always the newest data, so that several edits in one event build on each other.
+  const latest = useRef(data);
+  const setData = useCallback((next: DemoDataBundle | ((prev: DemoDataBundle) => DemoDataBundle)) => {
+    latest.current = typeof next === "function" ? next(latest.current) : next;
+    setDataState(latest.current);
+  }, []);
+  const isShared = initial !== null;
+  const settingsKey = initial ? `${SETTINGS_KEY}:${initial.member.id}` : SETTINGS_KEY;
   const [settings, setSettings] = useState<WorkspaceSettings>(defaultSettings);
   const [reviewedSignalIds, setReviewed] = useState<string[]>([]);
   const [lastGeneratedAt, setLastGeneratedAt] = useState<string>("");
+  const sync = useSharedSync(initial, (payload) => {
+    setShared(payload);
+    setData(bundleFrom(payload));
+  });
 
   useEffect(() => {
-    const stored = readJson<DemoDataBundle | null>(WORKSPACE_KEY, null);
+    const stored = isShared ? null : readJson<DemoDataBundle | null>(WORKSPACE_KEY, null);
     // Migrate actions saved by the previous version so nobody loses their edits.
-    const legacyActions = readJson<ActionItem[] | null>("titan-brief-actions-v1", null);
+    const legacyActions = isShared ? null : readJson<ActionItem[] | null>("titan-brief-actions-v1", null);
     const base = stored ?? freshSeedBundle();
     // Hydrating from browser storage has to happen after mount; this is the intended one-time sync.
     /* eslint-disable react-hooks/set-state-in-effect */
-    setData(!stored && Array.isArray(legacyActions) ? { ...base, actions: legacyActions } : base);
-    setSettings(mergeSettings(readJson<Partial<WorkspaceSettings>>(SETTINGS_KEY, {})));
-    setReviewed(readJson<string[]>(REVIEWED_KEY, []));
+    if (!isShared) setData(!stored && Array.isArray(legacyActions) ? { ...base, actions: legacyActions } : base);
+    setSettings(mergeSettings(readJson<Partial<WorkspaceSettings>>(settingsKey, {})));
+    setReviewed(initial ? initial.reviewed : readJson<string[]>(REVIEWED_KEY, []));
     setLastGeneratedAt(window.localStorage.getItem(LAST_GENERATED_KEY) ?? new Date().toISOString());
     setHydrated(true);
     /* eslint-enable react-hooks/set-state-in-effect */
+    // Runs once per mount: the gate remounts this provider when the mode, person or organisation changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(WORKSPACE_KEY, JSON.stringify(data));
-  }, [data, hydrated]);
+    // Company data is never copied into browser storage.
+    if (hydrated && !isShared) window.localStorage.setItem(WORKSPACE_KEY, JSON.stringify(data));
+  }, [data, hydrated, isShared]);
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  }, [settings, hydrated]);
+    if (hydrated) window.localStorage.setItem(settingsKey, JSON.stringify(settings));
+  }, [settings, hydrated, settingsKey]);
   useEffect(() => {
-    if (hydrated) window.localStorage.setItem(REVIEWED_KEY, JSON.stringify(reviewedSignalIds));
-  }, [reviewedSignalIds, hydrated]);
+    if (!hydrated) return;
+    if (isShared) sync.saveReviewed(reviewedSignalIds);
+    else window.localStorage.setItem(REVIEWED_KEY, JSON.stringify(reviewedSignalIds));
+  }, [reviewedSignalIds, hydrated, isShared, sync]);
   useEffect(() => {
     if (hydrated && lastGeneratedAt) window.localStorage.setItem(LAST_GENERATED_KEY, lastGeneratedAt);
   }, [lastGeneratedAt, hydrated]);
 
+  // In shared mode identity comes from the server, whatever is typed or stored in the browser.
+  const effectiveSettings = useMemo<WorkspaceSettings>(
+    () =>
+      shared
+        ? { ...settings, organisationName: shared.tenant.name, currency: shared.tenant.currency, userName: shared.user.name, userEmail: shared.user.email, userRole: shared.member.roleName, notifications: { ...settings.notifications, email: false } }
+        : settings,
+    [settings, shared],
+  );
+
   const effectiveData = useMemo<DemoDataBundle>(
-    () => ({ ...data, organisationName: settings.organisationName || data.organisationName }),
-    [data, settings.organisationName],
+    () => ({ ...data, organisationName: effectiveSettings.organisationName || data.organisationName }),
+    [data, effectiveSettings.organisationName],
   );
 
   const signals = useMemo(() => generateSignals(effectiveData), [effectiveData]);
@@ -138,52 +176,60 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
   const health = useMemo(() => computeHealth(effectiveData), [effectiveData]);
 
   const upsertRecord = useCallback(<K extends CollectionKey>(collection: K, record: CollectionItem<K>) => {
+    const item = record as unknown as { id: string };
+    const id = item.id || newId(collection.slice(0, 3));
+    const next = { ...item, id };
     setData((prev) => {
       const list = prev[collection] as Array<{ id: string }>;
-      const item = record as unknown as { id: string };
-      const id = item.id || newId(collection.slice(0, 3));
-      const next = { ...item, id };
       const exists = list.some((row) => row.id === id);
       return { ...prev, [collection]: exists ? list.map((row) => (row.id === id ? next : row)) : [next, ...list] };
     });
-  }, []);
+    sync.put(collection, next);
+  }, [setData, sync]);
 
   const upsertMany = useCallback(<K extends CollectionKey>(collection: K, records: CollectionItem<K>[]) => {
+    const incoming = (records as unknown as Array<{ id: string }>).map((record, i) => ({ ...record, id: record.id || `${newId(collection.slice(0, 3))}${i}` }));
     setData((prev) => {
       const list = [...(prev[collection] as Array<{ id: string }>)];
-      for (const record of records as unknown as Array<{ id: string }>) {
-        const id = record.id || newId(collection.slice(0, 3));
+      for (const record of incoming) {
+        const id = record.id;
         const idx = list.findIndex((row) => row.id === id);
         if (idx >= 0) list[idx] = { ...list[idx], ...record, id };
         else list.unshift({ ...record, id });
       }
       return { ...prev, [collection]: list };
     });
+    const ids = new Set(incoming.map((r) => r.id));
+    sync.putMany((latest.current[collection] as Array<{ id: string }>).filter((r) => ids.has(r.id)).map((r) => ({ collection, data: r })));
     return records.length;
-  }, []);
+  }, [setData, sync]);
 
   const removeRecord = useCallback((collection: CollectionKey, id: string) => {
     setData((prev) => ({ ...prev, [collection]: (prev[collection] as Array<{ id: string }>).filter((row) => row.id !== id) }));
-  }, []);
+    sync.remove(collection, id);
+  }, [setData, sync]);
 
   const createAction = useCallback((input: Omit<ActionItem, "id">) => {
     const now = new Date().toISOString();
     const action: ActionItem = { ...input, id: newId("a"), createdAt: now, updatedAt: now };
     setData((prev) => ({ ...prev, actions: [action, ...prev.actions] }));
+    sync.put("actions", action);
     return action;
-  }, []);
+  }, [setData, sync]);
 
   const updateAction = useCallback((id: string, patch: Partial<ActionItem>) => {
     setData((prev) => ({
       ...prev,
       actions: prev.actions.map((action) => (action.id === id ? { ...action, ...patch, updatedAt: new Date().toISOString() } : action)),
     }));
-  }, []);
+    const updated = latest.current.actions.find((a) => a.id === id);
+    if (updated) sync.put("actions", updated);
+  }, [setData, sync]);
 
   const createActionFromSignal = useCallback(
     (signal: Signal) => {
       const priority: ActionItem["priority"] = signal.severity === "Critical" ? "Critical" : signal.severity === "High" ? "High" : "Medium";
-      const owner = signal.owner && signal.owner !== "Unassigned" ? signal.owner : settings.userName;
+      const owner = signal.owner && signal.owner !== "Unassigned" ? signal.owner : effectiveSettings.userName;
       const action = createAction({
         title: signal.recommendedAction,
         owner,
@@ -199,7 +245,7 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       setReviewed((prev) => (prev.includes(signal.id) ? prev : [...prev, signal.id]));
       return action;
     },
-    [createAction, settings.userName],
+    [createAction, effectiveSettings.userName],
   );
 
   const decide = useCallback((id: string, status: NonNullable<DecisionItem["status"]>, note?: string) => {
@@ -207,12 +253,15 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
       ...prev,
       decisions: prev.decisions.map((d) => (d.id === id ? { ...d, status, outcomeNote: note ?? d.outcomeNote, decidedAt: new Date().toISOString() } : d)),
     }));
-  }, []);
+    const decided = latest.current.decisions.find((d) => d.id === id);
+    if (decided) sync.put("decisions", decided);
+  }, [setData, sync]);
 
   const value: DemoStore = {
+    shared,
     data: effectiveData,
     actions: effectiveData.actions,
-    settings,
+    settings: effectiveSettings,
     updateSettings: (patch) => setSettings((prev) => ({ ...prev, ...patch })),
     upsertRecord,
     upsertMany,
@@ -227,12 +276,16 @@ export function DemoStoreProvider({ children }: { children: ReactNode }) {
     markSignalsReviewed: (ids) => setReviewed((prev) => Array.from(new Set([...prev, ...ids]))),
     unreviewSignal: (id) => setReviewed((prev) => prev.filter((item) => item !== id)),
     resetDemoData: () => {
+      if (isShared) return; // Never replaces company data with samples.
       setData(freshSeedBundle());
       setReviewed([]);
       setLastGeneratedAt(new Date().toISOString());
       window.localStorage.removeItem("titan-brief-actions-v1");
     },
-    replaceWorkspace: (bundle) => setData(bundle),
+    replaceWorkspace: (bundle) => {
+      if (isShared) sync.putMany(recordsIn(bundle)); // Adds and updates; the server copy then replaces the local one.
+      else setData(bundle);
+    },
     signals,
     rankedSignals,
     storyPack,

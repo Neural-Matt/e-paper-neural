@@ -148,6 +148,11 @@ body {
     color: var(--ink-1);
     outline: none;
   }
+  .input:disabled {
+    background: var(--surface-2);
+    color: var(--ink-3);
+    cursor: not-allowed;
+  }
   .input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);

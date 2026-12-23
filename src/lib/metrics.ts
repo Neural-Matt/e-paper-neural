@@ -4,14 +4,16 @@ import { isPastDate } from "@/lib/date";
 export interface HealthDimensionScore {
   key: "finance" | "commercial" | "operations" | "projects";
   label: string;
-  score: number;
+  /** Null when there is nothing to score. Missing data is never treated as good performance. */
+  score: number | null;
   driver: string;
   href: string;
 }
 
 export interface HealthSummary {
-  overall: number;
-  status: "Healthy" | "Requires attention" | "At risk";
+  /** Average of the areas that have data, or null when none do. */
+  overall: number | null;
+  status: "Healthy" | "Requires attention" | "At risk" | "No data";
   dimensions: HealthDimensionScore[];
 }
 
@@ -28,7 +30,8 @@ export function attainment(label: string, actual?: number, target?: number) {
   return lowerIsBetter(label) ? target / actual : actual / target;
 }
 
-export function healthStatus(score: number): HealthSummary["status"] {
+export function healthStatus(score: number | null): HealthSummary["status"] {
+  if (score === null) return "No data";
   return score >= 80 ? "Healthy" : score >= 65 ? "Requires attention" : "At risk";
 }
 
@@ -74,7 +77,13 @@ export function computeHealth(data: DemoDataBundle): HealthSummary {
   const behindProjects = data.projects.filter((p) => p.progress < p.expectedProgress && p.status !== "Completed").length;
   const offTargetOps = data.operationMetrics.filter((m) => (attainment(m.label, m.actual, m.target) ?? 1) < 0.97).length;
 
-  const dimensions: HealthDimensionScore[] = [
+  const hasData = {
+    finance: budget > 0 || data.receivables.length > 0,
+    commercial: open.length > 0,
+    operations: ratios.length > 0,
+    projects: projectScores.length > 0,
+  };
+  const all: HealthDimensionScore[] = [
     {
       key: "finance",
       label: "Finance",
@@ -105,7 +114,9 @@ export function computeHealth(data: DemoDataBundle): HealthSummary {
     },
   ];
 
-  const overall = clamp(dimensions.reduce((s, d) => s + d.score, 0) / dimensions.length);
+  const dimensions = all.map((d) => (hasData[d.key] ? d : { ...d, score: null, driver: "No data yet" }));
+  const scored = dimensions.flatMap((d) => (d.score === null ? [] : [d.score]));
+  const overall = scored.length ? clamp(scored.reduce((s, v) => s + v, 0) / scored.length) : null;
   return { overall, status: healthStatus(overall), dimensions };
 }
 

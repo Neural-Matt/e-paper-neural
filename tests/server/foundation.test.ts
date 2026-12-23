@@ -82,6 +82,18 @@ describe("roles and record scope", () => {
     await expect(saveRecord(db, pm, "decisions", { id: "d3", title: "Pre-approved", owner: "pat", status: "Approved" })).rejects.toMatchObject({ status: 403 });
     expect((await saveRecord(db, financeHead, "decisions", { id: "d1", title: "Hire", owner: "emma", businessArea: "Finance", status: "Approved" })).data.status).toBe("Approved");
   });
+  it("a made decision cannot be deleted without decision authority", async () => {
+    const pam = await addMember(db, a.tenantId, "pam", "project_manager", "Projects");
+    await saveRecord(db, a, "decisions", { id: "d9", title: "Made", owner: "pam", status: "Approved" });
+    await expect(deleteRecord(db, pam, "decisions", "d9")).rejects.toMatchObject({ status: 403 });
+    await deleteRecord(db, a, "decisions", "d9");
+  });
+  it("a removed member can be added again", async () => {
+    const rita = await addMember(db, a.tenantId, "rita", "employee");
+    await db.query("update membership set status = 'removed' where id = $1", [rita.membershipId]);
+    await db.query("insert into membership(tenant_id, user_id, display_name, email, role_key) values ($1, 'rita', 'rita', 'rita@example.test', 'auditor')", [a.tenantId]);
+    expect((await resolveActor(db, { id: "rita" }, a.tenantId)).roleKey).toBe("auditor");
+  });
   it("suspended members lose access at once", async () => {
     const temp = await addMember(db, a.tenantId, "tom", "employee");
     await db.query("update membership set status = 'suspended' where tenant_id = $1 and id = $2", [a.tenantId, temp.membershipId]);
@@ -119,6 +131,7 @@ describe("data safety", () => {
   });
   it("keeps the audit log append-only, even for the database owner", async () => {
     await expect(withTenant(db, a, (tx) => tx.query("delete from audit_log"))).rejects.toThrow(/permission denied/);
+    await expect(withTenant(db, a, (tx) => tx.query("insert into audit_log(tenant_id, action, entity) values ($1, 'fake', 'x')", [a.tenantId]))).rejects.toThrow(/permission denied/);
     await expect(db.query("update audit_log set action = 'x'")).rejects.toThrow(/append-only/);
     await expect(db.query("delete from audit_log")).rejects.toThrow(/append-only/);
     await expect(db.exec("truncate audit_log")).rejects.toThrow(/append-only/);
