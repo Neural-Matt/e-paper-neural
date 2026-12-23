@@ -137,7 +137,8 @@ export function readMessages(db: Database, actor: Actor, conversationId: string,
        from message x join membership p on p.id = x.author_id
        where x.conversation_id = $1 and ($3::bigint is null or x.id > $3) and ($4::bigint is null or x.id < $4) order by x.id desc limit 100`, [c.id, actor.membershipId, page.after ?? null, page.before ?? null]);
     if (rows.length && !page.before && c.kind !== "record") await tx.query("update conversation_member set last_read = greatest(last_read, $3::bigint) where conversation_id = $1 and membership_id = $2", [c.id, actor.membershipId, rows[0].id]);
-    return { messages: rows.reverse(), more: rows.length === 100, canPost: !c.archived_at };
+    const pinned = page.after || page.before ? undefined : await tx.query("select x.id::text as id, p.display_name as author, x.body from message x join membership p on p.id = x.author_id where x.conversation_id = $1 and x.pinned and x.deleted_at is null order by x.id desc limit 50", [c.id]);
+    return { messages: rows.reverse(), more: rows.length === 100, canPost: !c.archived_at, pinned };
   });
 }
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { FormEvent, ReactNode, useEffect, useRef, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { LoadState } from "@/components/admin/shared";
+import { Discussion } from "@/components/messages/Discussion";
 import { Drawer } from "@/components/ui/Drawer";
 import { useToast } from "@/components/ui/Toast";
 import { api, WorkspacePayload } from "@/state/shared-sync";
@@ -190,6 +191,10 @@ export function CommitmentDrawer({ c, all, shared, reload, onClose }: { c: Commi
             </ul>
           </Section>
         ) : null}
+
+        <Section title="Discussion">
+          <Discussion key={c.id} collection="actions" id={c.id} />
+        </Section>
 
         <Section title="History">
           {!history.data ? (

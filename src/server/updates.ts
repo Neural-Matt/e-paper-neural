@@ -114,7 +114,7 @@ export function listUpdates(db: Database, actor: Actor) {
     periods: await tx.query(
       `select e.template_id as "templateId", t.name, e.period, count(*)::int as requested, count(e.submitted_at)::int as submitted, count(*) filter (where e.submitted_at is null and e.due_at < now())::int as missing,
          count(*) filter (where e.submitted_at > e.due_at)::int as late from update_entry e join update_template t on t.id = e.template_id join membership m on m.id = e.membership_id
-       where ${readable} and e.membership_id <> $1 group by e.template_id, t.name, e.period order by e.period desc limit 200`, readArgs(actor)),
+       where ${readable} group by e.template_id, t.name, e.period having bool_or(e.membership_id <> $1) order by e.period desc limit 200`, readArgs(actor)),
   }));
 }
 

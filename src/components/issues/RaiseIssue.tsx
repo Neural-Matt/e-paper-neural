@@ -4,12 +4,12 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { SelectField } from "@/components/admin/shared";
-import { formatWhen, Issue, severities, severityLabels, TextArea } from "@/components/issues/shared";
+import { formatWhen, Issue, severities, severityLabels, TextArea, useLoad } from "@/components/issues/shared";
 import { Drawer } from "@/components/ui/Drawer";
 import type { flagCategories } from "@/server/flags";
-import type { Severity } from "@/server/policy";
+import type { Policy, Severity } from "@/server/policy";
 import { useDemoStore } from "@/state/demo-store";
-import { api } from "@/state/shared-sync";
+import { api, RequestError } from "@/state/shared-sync";
 
 type Category = (typeof flagCategories)[number];
 type Related = { collection: string; id: string; title: string };
@@ -23,34 +23,45 @@ const categoryMap: Record<Category, true> = {
 const categories = Object.keys(categoryMap) as Category[];
 const alwaysConfidential: Category[] = ["Suspected Fraud or Misconduct", "Confidential Concern"];
 
-const responseTimes: Record<Severity, string> = {
-  P1: "Acknowledge within 1 hour and resolve within 24 hours, including nights and weekends.",
-  P2: "Acknowledge within 4 working hours and resolve within 3 working days.",
-  P3: "Acknowledge within 1 working day and resolve within 10 working days.",
-  P4: "Acknowledge within 2 working days and resolve within 20 working days.",
-};
+/** Minutes in plain words. Working time is given in hours, because the length of a working day is not known here. */
+function span(minutes: number, clock: boolean) {
+  const [n, unit] = clock && minutes >= 2880 && minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"];
+  return `${n} ${clock ? "" : "working "}${unit}${n === 1 ? "" : "s"}`;
+}
+function responseTime({ ack, resolve, clock }: Policy["sla"][Severity]) {
+  return `Acknowledge within ${span(ack, clock)} and resolve within ${span(resolve, clock)}${clock ? ", including nights and weekends" : ""}.`;
+}
 
-export function RaiseIssueDrawer({ open, onClose, related }: { open: boolean; onClose: () => void; related?: Related }) {
+interface Start {
+  /** What the form starts with. The person can change any of it before raising. */
+  initial?: { title?: string; description?: string };
+  /** Raises it another way, for example from a message. */
+  send?: (issue: Record<string, unknown>) => Promise<{ id: string; ref: string }>;
+}
+
+export function RaiseIssueDrawer({ open, onClose, related, initial, send }: { open: boolean; onClose: () => void; related?: Related } & Start) {
   if (!open) return null;
   return (
     <Drawer open onClose={onClose} title="Raise an issue" subtitle={related ? `About: ${related.title}` : undefined}>
-      <RaiseForm onClose={onClose} related={related} />
+      <RaiseForm onClose={onClose} related={related} initial={initial} send={send} />
     </Drawer>
   );
 }
 
-function RaiseForm({ onClose, related }: { onClose: () => void; related?: Related }) {
+function RaiseForm({ onClose, related, initial, send }: { onClose: () => void; related?: Related } & Start) {
   const { shared } = useDemoStore();
   const { busy, error, setError, run } = useSubmit();
   const me = shared?.member.id;
   const people = shared?.members ?? [];
   const units = shared?.units ?? [];
   const ownDepartment = people.find((m) => m.id === me)?.department ?? "";
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial?.title?.slice(0, 300) ?? "");
+  // The organisation's own response times.
+  const sla = useLoad<{ sla: Policy["sla"] }>(shared ? "/api/v1/issues" : null).data?.sla;
   const [category, setCategory] = useState<Category | "">("");
   const [severity, setSeverity] = useState<Severity | "">("");
-  const [more, setMore] = useState(false);
-  const [text, setText] = useState({ description: "", impact: "", evidence: "", targetDate: "" });
+  const [more, setMore] = useState(Boolean(initial?.description));
+  const [text, setText] = useState({ description: initial?.description?.slice(0, 8000) ?? "", impact: "", evidence: "", targetDate: "" });
   const [department, setDepartment] = useState(units.some((u) => u.name === ownDepartment) ? ownDepartment : "");
   const [ownerId, setOwner] = useState("");
   const [wantsPrivate, setPrivate] = useState(false);
@@ -85,19 +96,19 @@ function RaiseForm({ onClose, related }: { onClose: () => void; related?: Relate
     event.preventDefault();
     void run(async () => {
       try {
-        const raised = await api<{ id: string; ref: string }>("/api/v1/issues", "POST", {
+        const issue = {
           title, category, severity, ...text, department, confidential,
           implicated: confidential ? implicated : [],
           ownerId: ownerId || null,
           relatedCollection: related?.collection,
           relatedId: related?.id,
-        });
+        };
+        const raised = send ? await send(issue) : await api<{ id: string; ref: string }>("/api/v1/issues", "POST", issue);
         // The list gives the real deadlines. Failing to fetch them must not look like failing to raise.
         const list = await api<{ issues: Issue[] }>("/api/v1/issues").catch(() => null);
         setDone({ ...raised, issue: list?.issues.find((i) => i.id === raised.id) });
       } catch (caught) {
-        // api() drops the error code. For a confidential report, 409 is the no_handler answer.
-        if (confidential && (caught as { status?: number }).status === 409) {
+        if (caught instanceof RequestError && caught.code === "no_handler") {
           setMore(true);
           setNeedsHandler(true);
         }
@@ -125,7 +136,7 @@ function RaiseForm({ onClose, related }: { onClose: () => void; related?: Relate
         label="Severity"
         required
         value={severity}
-        hint={severity ? `Standard times: ${responseTimes[severity]} Your organisation may have set different times. You will see the exact deadlines after raising it.` : "Severity sets how quickly someone must respond."}
+        hint={severity && sla ? `${responseTime(sla[severity])} You will see the exact deadlines after raising it.` : "Severity sets how quickly someone must respond."}
         onChange={(e) => setSeverity(e.target.value as Severity)}
       >
         <option value="" disabled>Choose a severity</option>

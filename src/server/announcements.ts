@@ -56,6 +56,7 @@ export function listAnnouncements(db: Database, actor: Actor) {
        r.read_at as "readAt", r.acknowledged_at as "acknowledgedAt", a.publish_at > now() as scheduled, $1 in (select id from (${audienceSql}) x) as "forMe",
        case when $2 then (select count(*)::int from (${audienceSql}) x) end as audience,
        case when $2 then (select count(*)::int from announcement_receipt q where q.announcement_id = a.id and q.acknowledged_at is not null and q.membership_id in (select id from (${audienceSql}) x)) end as acknowledged,
+       case when $2 and a.must_acknowledge then (select json_agg(json_build_object('name', m.display_name, 'at', q.acknowledged_at) order by q.acknowledged_at) from announcement_receipt q join membership m on m.id = q.membership_id where q.announcement_id = a.id and q.acknowledged_at is not null) end as confirmed,
        case when $2 and a.must_acknowledge and a.announced then (select json_agg(m.display_name order by m.display_name) from membership m where m.id in (select id from (${audienceSql}) x)
          and not exists (select 1 from announcement_receipt q where q.announcement_id = a.id and q.membership_id = m.id and q.acknowledged_at is not null)) end as outstanding
      from announcement a join membership p on p.id = a.author_id left join org_unit o on o.id = a.unit_id left join announcement_receipt r on r.announcement_id = a.id and r.membership_id = $1

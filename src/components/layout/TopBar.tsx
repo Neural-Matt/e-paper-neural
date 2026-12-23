@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Command, Menu, Plus, Presentation, Sparkles } from "lucide-react";
+import { Bell, Command, Flag, Menu, Plus, Presentation, Sparkles } from "lucide-react";
+import { RaiseIssueDrawer } from "@/components/issues/RaiseIssue";
 import { ReminderRow } from "@/components/experience/Commitments";
 import { useReminders } from "@/state/reminders";
 import { usePathname } from "next/navigation";
@@ -24,7 +25,9 @@ function initials(name: string) {
 
 export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
-  const { rankedSignals, reviewedSignalIds, settings, markSignalsReviewed } = useDemoStore();
+  const { shared, rankedSignals, reviewedSignalIds, settings, markSignalsReviewed } = useDemoStore();
+  const [raising, setRaising] = useState(false);
+  const mayRaise = shared !== null && (shared.member.permissions.resources.issues?.write ?? "none") !== "none";
   const { presentationMode, setPresentationMode, startGuidedDemo, openPalette } = useUiPreferences();
   const [bellOpen, setBellOpen] = useState(false);
   const reminders = useReminders();
@@ -44,6 +47,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   }, [bellOpen]);
 
   return (
+    <>
     <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[var(--background)]/90 backdrop-blur">
       <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
         <button className="btn btn-ghost p-2 md:hidden" aria-label="Open navigation" onClick={onOpenMenu}>
@@ -71,6 +75,12 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
           <button className="btn btn-primary btn-sm mr-1 hidden sm:inline-flex" onClick={() => openPalette()} title="Add an action, decision or metric update (Ctrl+K)">
             <Plus className="h-3.5 w-3.5" /> New
           </button>
+          {mayRaise ? (
+            <button type="button" aria-label="Raise an issue" title="Raise an issue" className="btn btn-ghost p-2" onClick={() => setRaising(true)}>
+              <Flag className="h-4 w-4" aria-hidden />
+              <span className="hidden text-xs lg:inline">Raise an issue</span>
+            </button>
+          ) : null}
           <div className="relative" ref={bellRef}>
             <button aria-label="Alerts" className="btn btn-ghost relative p-2" onClick={() => setBellOpen((v) => !v)}>
               <Bell className="h-4 w-4" />
@@ -149,7 +159,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
           <button
             aria-label="Toggle presentation mode"
             title="Presentation mode"
-            className={cn("btn btn-ghost p-2", presentationMode && "bg-[var(--ink-1)] text-white hover:bg-[var(--ink-1)]")}
+            // On a phone it makes way for "Raise an issue", unless it is on and needs turning off.
+            className={cn("btn btn-ghost p-2", mayRaise && !presentationMode && "hidden sm:inline-flex", presentationMode && "bg-[var(--ink-1)] text-white hover:bg-[var(--ink-1)]")}
             onClick={() => setPresentationMode(!presentationMode)}
           >
             <Presentation className="h-4 w-4" />
@@ -167,5 +178,8 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
         </div>
       </div>
     </header>
+    {/* Outside the header: its blur would otherwise trap the panel inside it. */}
+    <RaiseIssueDrawer open={raising} onClose={() => setRaising(false)} />
+    </>
   );
 }
