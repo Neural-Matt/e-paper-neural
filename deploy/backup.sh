@@ -6,6 +6,9 @@ umask 077
 dir="${BACKUP_DIR:-/var/backups/titan}"; keep_days="${BACKUP_KEEP_DAYS:-7}"; database="${TITAN_DATABASE:-titan}"
 [[ -r /etc/titan/backup.env ]] && . /etc/titan/backup.env
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"; file="$dir/titan-$stamp.dump"
+# A full disk would stop the database itself, so stop here instead.
+last="$(find "$dir" -maxdepth 1 -name 'titan-*.dump' -printf '%T@ %k\n' | sort -n | tail -1 | cut -d" " -f2)"
+(( $(df --output=avail -k "$dir" | tail -1) > 2 * ${last:-0} + 1048576 )) || { echo "Not enough free disk space for a backup." >&2; exit 1; }
 export DUMP_FILE="$file.partial" DUMP_DB="$database"
 trap 'rm -f "$file.partial" "$file.counts.partial"' EXIT
 cd /

@@ -13,7 +13,8 @@ apt-get update -q
 apt-get install -y -q postgresql caddy ufw unattended-upgrades age rclone curl openssl
 
 echo "== Swap (this server has little memory)"
-if [[ ! -f /swapfile && "$(swapon --show --noheadings | wc -l)" -eq 0 ]]; then
+# Linode servers come with about 500 MB, which is not enough on its own.
+if [[ ! -f /swapfile && "$(free -m | awk '/^Swap/ {print $2}')" -lt 1500 ]]; then
   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
   grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
@@ -46,6 +47,8 @@ as_pg() { (cd / && runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qtA "$@"); }
 as_pg -c "revoke all on database titan from public"
 
 echo "== Settings"
+# Every backup holds the uploaded files too, so they may take only a small share of the disk.
+storage="$(( $(df --output=size -BM / | tail -1 | tr -dc 0-9) / 50 ))"; (( storage > 300 )) || storage=300; (( storage < 2048 )) || storage=2048
 if [[ ! -f /etc/titan/titan.env ]]; then
   (umask 027; cat > /etc/titan/titan.env <<ENV
 # Titan's settings. After a change: sudo systemctl restart titan
@@ -59,7 +62,7 @@ TITAN_ENCRYPTION_KEY=$(openssl rand -hex 32)
 CRON_SECRET=$(openssl rand -hex 32)
 # Whoever has this code can create an organisation at /setup. Empty it once yours exists.
 TITAN_SETUP_CODE=$(openssl rand -hex 12)
-TITAN_STORAGE_MB=2048
+TITAN_STORAGE_MB=$storage
 # Email. Linode often blocks the usual email ports, so Resend (which uses the web port) is the simplest choice.
 RESEND_API_KEY=
 NOTIFY_FROM=
@@ -71,6 +74,8 @@ ENV
   )
   chown root:titan /etc/titan/titan.env; chmod 640 /etc/titan/titan.env
 fi
+# Running this again with another domain moves Titan to it.
+sed -i "s#^APP_URL=.*#APP_URL=https://$domain#" /etc/titan/titan.env
 if [[ ! -f /etc/titan/backup.env ]]; then
   cat > /etc/titan/backup.env <<'ENV'
 # Copies of the backups away from this server. Both are needed.
@@ -91,4 +96,5 @@ systemctl daemon-reload
 systemctl enable -q caddy titan.service
 systemctl restart caddy
 systemctl enable -q --now titan-tick.timer titan-backup.timer titan-recovery-test.timer
+if [[ -e /opt/titan/current ]]; then systemctl restart titan.service; fi
 echo "Done. Next: sudo titan-update"
