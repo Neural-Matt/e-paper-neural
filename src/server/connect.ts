@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseCsv } from "@/lib/csv";
 import type { Database, Tx } from "./db";
 import { actorIn } from "./flow";
-import { notify } from "./notify";
+import { logEvent, notify } from "./notify";
 import { can } from "./permissions";
 import { assertPublicUrl } from "./route-guard";
 import { Actor, AppError, requireCapability, withTenant } from "./tenancy";
@@ -38,11 +38,28 @@ export function saveConnector(db: Database, actor: Actor, input: z.infer<typeof 
       // A stored key must never be sent to a new address by someone who does not know it.
       if (old.kind === "pull" && old.secret && !input.secret && new URL(old.url).origin !== new URL(input.url).origin) throw new AppError(400, "Enter the access key again, because the address has changed.");
       await tx.query("update connector set name = $2, url = $3, format = $4, rows_path = $5, auth_header = $6, tracker_id = $7, mapping = $8::jsonb, every_minutes = $9, owner_id = $10, active = $11, secret = coalesce($12, secret), failures = 0, next_at = now() where id = $1", [old.id, ...values, secret]);
+      await logEvent(tx, actor.tenantId, actor.membershipId, "connector", old.id, "changed", { name: input.name, active: input.active });
       return { id: old.id };
     }
     const [row] = await tx.query<{ id: string }>("insert into connector(tenant_id, kind, name, url, format, rows_path, auth_header, tracker_id, mapping, every_minutes, owner_id, active, secret, next_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13, now()) returning id", [actor.tenantId, input.kind, ...values, secret ?? ""]);
+    await logEvent(tx, actor.tenantId, actor.membershipId, "connector", row.id, "created", { name: input.name });
     // Shown once. Only a fingerprint is stored.
     return { id: row.id, token };
+  });
+}
+/** Deletes a connection, forgets its access key, or replaces its token. Rows already imported stay in the tracker. */
+export function changeConnector(db: Database, actor: Actor, connectorId: string, action: "delete" | "forgetKey" | "newToken") {
+  requireCapability(actor, "data.import");
+  return withTenant(db, actor, async (tx) => {
+    const [c] = await tx.query<Connector>("select * from connector where id = $1 for update", [connectorId]);
+    if (!c) throw new AppError(404, "Connection not found.", "not_found");
+    await openTracker(tx, actor, c.tracker_id, "manage");
+    if ((action === "newToken") !== (c.kind === "webhook") && action !== "delete") throw new AppError(400, "This does not apply to this type of connection.");
+    const token = action === "newToken" ? randomBytes(32).toString("base64url") : null;
+    if (action === "delete") await tx.query("delete from connector where id = $1", [c.id]);
+    else await tx.query("update connector set secret = $2 where id = $1", [c.id, token ? digest(token) : ""]);
+    await logEvent(tx, actor.tenantId, actor.membershipId, "connector", c.id, action, { name: c.name });
+    return { token };
   });
 }
 export function listConnectors(db: Database, actor: Actor) {
@@ -103,10 +120,11 @@ async function record(db: Database, tenantId: string, c: Connector, work: () => 
   try {
     const rows = await work();
     return await withTenant(db, { tenantId, membershipId: c.owner_id }, async (tx) => {
-      const r = await store(tx, tenantId, c, rows), status = r.received && r.rejected === r.received ? "failed" : r.rejected ? "partly" : "ok";
-      await tx.query("insert into connector_run(tenant_id, connector_id, status, received, created, updated, rejected, problems, tracker_rows, message) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)", [tenantId, c.id, status, r.received, r.created, r.updated, r.rejected, JSON.stringify(r.problems), r.trackerRows, status === "failed" ? "Every row was rejected." : r.received ? "" : "Nothing was received."]);
-      await tx.query("update connector set status = $2, failures = case when $2 = 'failed' then failures + 1 else 0 end, last_attempt = $3, last_success = case when $2 = 'failed' then last_success else $3 end, next_at = $3::timestamptz + make_interval(mins => every_minutes) where id = $1", [c.id, status, now]);
-      return { status, ...r };
+      const r = await store(tx, tenantId, c, rows), status = r.received && r.rejected === r.received ? "failed" : r.rejected || !r.received ? "partly" : "ok";
+      const message = status === "failed" ? "Every row was rejected." : r.received ? "" : "Nothing was received.";
+      await tx.query("insert into connector_run(tenant_id, connector_id, status, received, created, updated, rejected, problems, tracker_rows, message) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)", [tenantId, c.id, status, r.received, r.created, r.updated, r.rejected, JSON.stringify(r.problems), r.trackerRows, message]);
+      await tx.query("update connector set status = $2, failures = case when $2 = 'failed' then failures + 1 else 0 end, last_attempt = $3, last_success = case when $4 then $3 else last_success end, next_at = $3::timestamptz + make_interval(mins => every_minutes) where id = $1", [c.id, status, now, r.received > r.rejected]);
+      return { status, message, ...r };
     });
   } catch (error) {
     if (!(error instanceof AppError)) console.error("[titan] connection failed", c.id, error);

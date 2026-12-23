@@ -31,5 +31,5 @@ do $$ declare t text; begin
     execute format('grant select, insert, update on %I to titan_app', t);
   end loop;
 end $$;
-grant delete on scenario to titan_app;
+grant delete on scenario, connector, connector_run to titan_app;
 create trigger audit_brief_schedule after insert or update or delete on brief_schedule for each row execute function audit_row();

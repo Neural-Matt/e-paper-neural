@@ -33,13 +33,17 @@ export function saveStrategy(db: Database, actor: Actor, input: z.infer<typeof s
     if (old && old.version !== input.version) throw new AppError(409, "Someone else changed this. Reload to see the latest version.", "conflict");
     if (input.ownerId && !(await tx.query("select 1 from membership where id = $1 and status = 'active'", [input.ownerId])).length) throw new AppError(400, "Choose active members only.");
     const all = await tx.query<Item>("select * from strategy_item where archived_at is null"), by = new Map(all.map((s) => [s.id, s]));
-    for (const link of [input.parentId, ...input.dependsOn]) if (link && (!by.has(link) || !canSee(actor, by.get(link)!))) throw new AppError(404, "Item not found.", "not_found");
+    // Links this person cannot see are not in their form, so they are kept instead of being dropped.
+    const unseen = (v: string | null) => v !== null && by.has(v) && !canSee(actor, by.get(v)!);
+    if (old && !input.parentId && unseen(old.parent_id)) input.parentId = old.parent_id;
+    const hidden = old ? old.depends_on.filter((v) => unseen(v) && !input.dependsOn.includes(v)) : [];
+    for (const link of [input.parentId === old?.parent_id ? null : input.parentId, ...input.dependsOn]) if (link && (!by.has(link) || !canSee(actor, by.get(link)!))) throw new AppError(404, "Item not found.", "not_found");
     for (let up = input.parentId, n = 0; up && n < 50; up = by.get(up)?.parent_id ?? null, n++) if (up === input.id) throw new AppError(400, "An item cannot sit below itself.");
     if (input.id && input.dependsOn.includes(input.id)) throw new AppError(400, "An item cannot depend on itself.");
     const seen = new Set((await visibleKpis(tx, actor)).map((k) => k.id)), kept = (list: string[], before: string[] | undefined, ok: (v: string) => boolean) => { if (list.some((v) => !ok(v) && !before?.includes(v))) throw new AppError(404, "A linked item was not found.", "not_found"); return [...new Set(list)]; };
     const work = await visibleWork(tx, actor, [...input.projectIds, ...input.commitmentIds]);
     const kpis = kept(input.kpiIds, old?.kpi_ids, (v) => seen.has(v)), projects = kept(input.projectIds, old?.project_ids, (v) => work.has(`projects:${v}`)), commitments = kept(input.commitmentIds, old?.commitment_ids, (v) => work.has(`actions:${v}`));
-    const values = [input.parentId, input.kind, input.title, input.description, input.perspective, input.ownerId, next.department, input.startsOn, input.endsOn, input.status, JSON.stringify(input.facts), kpis, projects, commitments, input.dependsOn, input.reviewOn];
+    const values = [input.parentId, input.kind, input.title, input.description, input.perspective, input.ownerId, next.department, input.startsOn, input.endsOn, input.status, JSON.stringify(input.facts), kpis, projects, commitments, [...input.dependsOn, ...hidden], input.reviewOn];
     if (old) {
       await tx.query("update strategy_item set parent_id = $2, kind = $3, title = $4, description = $5, perspective = $6, owner_id = $7, department = $8, starts_on = $9, ends_on = $10, status = $11, facts = $12::jsonb, kpi_ids = $13::text[], project_ids = $14::text[], commitment_ids = $15::text[], depends_on = $16::text[], review_on = $17, version = version + 1 where id = $1", [old.id, ...values]);
       return { id: old.id };

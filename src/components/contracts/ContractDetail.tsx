@@ -5,6 +5,7 @@ import { useState } from "react";
 import { FormError, useSubmit } from "@/components/account/AccountShell";
 import { EmptyRow, TableCard } from "@/components/admin/shared";
 import { formatDay } from "@/components/commitments/shared";
+import { Files } from "@/components/knowledge/Files";
 import { figure, ratingChip, ratingLabels } from "@/components/kpis/shared";
 import { money, num, todayIn } from "@/components/trackers/ui";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -118,6 +119,11 @@ export function ContractDetail({ contract: c, shared, reload }: { contract: Cont
         ))}
         {!c.periods.length ? <EmptyRow columns={10}>No months recorded yet.</EmptyRow> : null}
       </TableCard>
+
+      <section className="card card-pad space-y-2">
+        <h3 className="text-sm font-semibold">Files</h3>
+        <Files key={c.id} collection="contract" id={c.id} canAdd={c.can.edit} />
+      </section>
 
       <PackList contract={c} today={today} reload={reload} onOpen={setPack} />
 

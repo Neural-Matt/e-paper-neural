@@ -3,6 +3,7 @@
 import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUp, ChevronDown, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { AskShared } from "@/components/intelligence/AskShared";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
 import { TitanAnswer } from "@/data/types";
@@ -15,9 +16,10 @@ import { useAi } from "@/state/use-ai";
 type Message = { role: "user"; text: string } | { role: "assistant"; text: string; answer: TitanAnswer; aiError?: string };
 
 export default function AskTitanPage() {
+  const { shared } = useDemoStore();
   return (
     <Suspense fallback={null}>
-      <AskTitan />
+      {shared ? <AskShared shared={shared} /> : <AskTitan />}
     </Suspense>
   );
 }
@@ -214,7 +216,6 @@ function AnswerBubble({
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--ink-3)]">
           <span className={cn("chip", answer.narrativeSource === "AI Narrative" && "chip-ai")}>{answer.narrativeSource === "AI Narrative" ? "AI answer" : "Local engine"}</span>
-          <span className="chip">Confidence {answer.confidenceScore}%</span>
           {answer.sources.map((s) => (
             <span key={s} className="chip">
               {s}

@@ -26,7 +26,7 @@ function weightedScore(signal: Signal): number {
 }
 
 function explain(signal: Signal): string {
-  return `Ranked high due to ${signal.severity.toLowerCase()} severity, confidence ${signal.confidenceScore}% and elevated business impact.`;
+  return `Ranked high due to ${signal.severity.toLowerCase()} severity and elevated business impact.`;
 }
 
 export function rankSignals(signals: Signal[]): Signal[] {

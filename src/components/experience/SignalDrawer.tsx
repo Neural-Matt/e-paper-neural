@@ -71,7 +71,6 @@ export function SignalDrawer({ signal, onClose }: { signal: Signal | null; onClo
       <div className="space-y-4 text-sm text-[var(--ink-2)]">
         <div className="flex flex-wrap gap-2">
           <SeverityChip severity={signal.severity} />
-          <span className="chip">Confidence {signal.confidenceScore}%</span>
           {signal.staleDataWarning ? <span className="chip chip-warn">Based on stale data</span> : null}
         </div>
         <p className="text-[15px] leading-relaxed text-[var(--ink-1)]">{signal.description}</p>

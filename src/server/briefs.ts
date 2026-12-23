@@ -60,8 +60,8 @@ export function readBrief(db: Database, actor: Actor, editionId: string) {
     const [e] = await tx.query<{ content: BriefContent; mine: boolean; sharedWith: string[] }>(`select e.id, e.title, e.period, e.content, e.created_at as "createdAt", e.member_id = $2 as mine, m.display_name as reader, case when e.member_id = $2 then e.shared_with else '{}' end as "sharedWith" from brief_edition e join membership m on m.id = e.member_id where e.id = $1 and (e.member_id = $2 or $2 = any(e.shared_with))`, [editionId, actor.membershipId]);
     if (!e) throw new AppError(404, "Brief not found.", "not_found");
     // Notes about the reader's own messages and approvals are not passed on when a brief is shared.
-    const personal = (f: Fact) => f.area === "communication" || /your approval|you to confirm/i.test(`${f.kind} ${f.detail}`);
-    const content = e.mine ? e.content : { ...e.content, news: e.content.news.filter((f) => !personal(f)), sections: e.content.sections.map((s) => ({ ...s, facts: s.facts.filter((f) => !personal(f)) })).filter((s) => s.facts.length) };
+    const personal = (f: { id: string; kind: string }) => /^(messages|document):/.test(f.id) || f.kind === "Waiting for your approval";
+    const content = e.mine ? e.content : { ...e.content, news: e.content.news.filter((f) => !personal(f)), resolved: e.content.resolved.filter((f) => !personal(f)), insights: e.content.insights.filter((i) => !i.evidence.some(personal)), sections: e.content.sections.map((s) => ({ ...s, facts: s.facts.filter((f) => !personal(f)) })).filter((s) => s.facts.length) };
     return { edition: { ...e, content: { ...content, index: undefined } } };
   });
 }

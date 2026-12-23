@@ -7,6 +7,7 @@ import { ArrowRight, Check, ChevronDown, Trophy, UserPlus } from "lucide-react";
 import { KpiTrendChart, RevenueTargetChart } from "@/components/charts/Charts";
 import { AiBriefCard } from "@/components/experience/AiBriefCard";
 import { SignalDrawer, useActOnSignal } from "@/components/experience/SignalDrawer";
+import { Cockpit } from "@/components/intelligence/Cockpit";
 import { ChartCard } from "@/components/ui/ChartCard";
 import { MiniBar, ScoreRing, SeverityDot } from "@/components/ui/SignalBits";
 import { StatTile } from "@/components/ui/StatTile";
@@ -31,7 +32,7 @@ function CommandCentre() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { data, storyPack, rankedSignals, health, reviewedSignalIds, markSignalsReviewed } = useDemoStore();
+  const { data, storyPack, rankedSignals, health, reviewedSignalIds, markSignalsReviewed, shared } = useDemoStore();
   const act = useActOnSignal();
   const [showReviewed, setShowReviewed] = useState(false);
 
@@ -63,6 +64,8 @@ function CommandCentre() {
   return (
     <div className="space-y-5">
       <TodayStrip />
+
+      {shared ? <Cockpit shared={shared} /> : null}
 
       <SetupChecklist />
 

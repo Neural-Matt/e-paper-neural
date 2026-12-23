@@ -1,0 +1,3 @@
+/** Each way of asking: its name, then the areas it looks at first. */
+export const modes = { chief: ["Chief of Staff"], finance: ["Financial Analyst", "finance"], operations: ["Operations Analyst", "operations", "risk"], commercial: ["Commercial Analyst", "commercial", "finance"], people: ["People Analyst", "people"], risk: ["Risk Analyst", "risk"], strategy: ["Strategy Analyst", "strategy", "projects"], projects: ["Project Management Assistant", "projects"], compliance: ["Compliance Assistant", "risk", "knowledge"], knowledge: ["Knowledge Assistant", "knowledge"] } as const;
+export type Mode = keyof typeof modes;

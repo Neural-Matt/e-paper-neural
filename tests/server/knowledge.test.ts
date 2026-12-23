@@ -56,6 +56,12 @@ describe("meetings", () => {
     const { items } = await suggestAgenda(db, hugo, all.find((m) => m.status === "scheduled")!.id), titles = items.map((i) => i.title);
     expect(titles).toEqual(expect.arrayContaining([expect.stringMatching(/^Review: TB-\d+ Send rota$/), "Decide: Hire more", "Rotas"])); expect(titles.join()).not.toContain("Secret pay");
   });
+  it("lets the approver be chosen when the minutes are sent, but never the organiser", async () => {
+    const { id } = await saveMeeting(db, ceo, meetingSchema.parse({ title: "No approver", startsAt: new Date().toISOString() })), { meeting } = await readMeeting(db, ceo, id);
+    await act(ceo, { action: "notes", id, version: meeting.version, notes: "Agreed", agenda: [] });
+    await expect(act(ceo, { action: "submit", id })).rejects.toThrow(/Choose who approves/); await expect(act(ceo, { action: "submit", id, approverId: ceo.membershipId })).rejects.toThrow(/Someone else/);
+    await act(ceo, { action: "submit", id, approverId: hugo.membershipId }); await act(hugo, { action: "approve", id }); expect((await readMeeting(db, ceo, id)).meeting.minutes_status).toBe("approved");
+  });
 });
 
 describe("strategy", () => {
@@ -73,6 +79,13 @@ describe("strategy", () => {
     await expect(plan(hugo, { kind: "vision", title: "Mine", department: "Operations" })).rejects.toMatchObject({ status: 403 });
     await expect(reviewStrategy(db, ceo, reviewSchema.parse({ action: "review", id: item.id, status: "achieved", note: "Done" }))).rejects.toMatchObject({ status: 400 });
     await expect(reviewStrategy(db, ceo, reviewSchema.parse({ action: "archive", id: objective.id }))).rejects.toMatchObject({ code: "in_use" });
+  });
+  it("keeps links the editor cannot see when they save", async () => {
+    const parent = await plan(ceo, { title: "Hidden plan", kind: "plan", department: "Finance" }), other = await plan(ceo, { title: "Hidden step", department: "Finance" });
+    const { id } = await plan(ceo, { title: "Shared step", department: "Operations", parentId: parent.id, dependsOn: [other.id] });
+    const mine = (await listStrategy(db, hugo)).find((s) => s.id === id)!; expect(mine).toMatchObject({ parent_id: null, depends_on: [] });
+    await plan(hugo, { id, version: mine.version, title: "Renamed", department: "Operations" });
+    expect((await listStrategy(db, ceo)).find((s) => s.id === id)).toMatchObject({ title: "Renamed", parent_id: parent.id, depends_on: [other.id] });
   });
 });
 

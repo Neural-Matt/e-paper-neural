@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CollectionKey } from "@/data/types";
 import { chatCompletion, extractJson, ResolvedAiConfig } from "@/lib/ai-provider";
+import { modes } from "@/lib/ask-modes";
 import { forecast } from "@/lib/forecast";
 import { calculate, isNumeric, Row, summarise } from "@/lib/tracker";
 import { listCommitments } from "./commitments";
@@ -22,7 +23,8 @@ import { listUpdates } from "./updates";
 
 export type Area = "finance" | "commercial" | "operations" | "people" | "projects" | "strategy" | "risk" | "governance" | "communication" | "knowledge";
 /** One checked statement about one record. `id` stays the same from day to day, so editions can be compared. */
-export interface Fact { id: string; area: Area; kind: string; title: string; detail: string; link: string; severity: "critical" | "warning" | "info"; asOf: string | null; client?: string; owner?: string | null; department?: string | null; forecast?: boolean }
+export interface Fact { id: string; area: Area; kind: string; title: string; detail: string; link: string; severity: "critical" | "warning" | "info"; asOf: string | null; client?: string; owner?: string | null; department?: string | null; forecast?: boolean; mine?: boolean; need?: Need }
+export type Need = "urgent" | "decision" | "action" | "aware";
 export interface Insight { id: string; title: string; why: string; severity: Fact["severity"]; evidence: Fact[]; recommend: string; limits: string }
 interface Work { id: string; ref: string; state: string; overdue: boolean; ownerId: string | null; department: string | null; data: { title: string; owner?: string; dueDate?: string; priority?: string } }
 
@@ -37,15 +39,15 @@ export async function gather(db: Database, actor: Actor): Promise<{ facts: Fact[
 
   for (const c of (await listCommitments(db, actor)) as unknown as Work[]) {
     if (["completed", "verified_closed", "cancelled", "draft", "deferred"].includes(c.state)) continue;
-    const link = `/commitments?id=${encodeURIComponent(c.id)}`, who = { owner: c.data.owner ?? null, department: c.department }, urgent = ["Critical", "High"].includes(c.data.priority ?? "");
+    const link = `/commitments?id=${encodeURIComponent(c.id)}`, who = { owner: c.data.owner ?? null, department: c.department, mine: c.ownerId === actor.membershipId }, urgent = ["Critical", "High"].includes(c.data.priority ?? "");
     if (c.overdue) add({ id: `commitment:${c.id}:overdue`, area: "governance", kind: "Overdue commitment", title: c.data.title, detail: `${c.ref}. ${c.data.owner || "Nobody"}, ${late(c.data.dueDate) < 1 ? "due today" : `${plural(late(c.data.dueDate), "day")} late`}. ${c.data.priority ?? "Medium"} priority.`, link, severity: urgent ? "critical" : "warning", asOf: c.data.dueDate ?? null, ...who });
     else if (c.state === "blocked" || c.state === "at_risk") add({ id: `commitment:${c.id}:${c.state}`, area: "governance", kind: "Commitment in trouble", title: c.data.title, detail: `${c.ref}. ${c.data.owner || "Nobody"} says it is ${c.state === "blocked" ? "blocked" : "at risk"}.`, link, severity: "warning", asOf: c.data.dueDate ?? null, ...who });
     else if (c.data.dueDate && c.data.dueDate.slice(0, 10) <= addDays(day, 7)) add({ id: `commitment:${c.id}:soon`, area: "governance", kind: "Upcoming deadline", title: c.data.title, detail: `${c.ref}. ${c.data.owner || "Nobody"}, due ${c.data.dueDate}.`, link, severity: "info", asOf: c.data.dueDate, ...who });
   }
-  for (const f of (await listFlags(db, actor)) as unknown as Array<{ id: string; ref: string; title: string; description: string; category: string; severity: string; status: string; confidential: boolean; owner: string | null; department: string | null; created_at: string; ackBreached: boolean; resolveBreached: boolean }>) {
+  for (const f of (await listFlags(db, actor)) as unknown as Array<{ id: string; ref: string; title: string; description: string; category: string; severity: string; status: string; confidential: boolean; owner: string | null; department: string | null; created_at: string; ackBreached: boolean; resolveBreached: boolean; mine: { owner: boolean } }>) {
     if (f.confidential || ["resolved", "closed", "accepted"].includes(f.status)) continue;
     const breached = f.ackBreached || f.resolveBreached;
-    add({ id: `flag:${f.id}`, area: "risk", kind: breached ? "Issue past its deadline" : "Open issue", title: f.title, detail: `${f.ref}, ${f.severity}, ${f.category}. ${f.owner ?? "Nobody"}${f.ackBreached ? " has not acknowledged it in time" : f.resolveBreached ? " has not resolved it in time" : ` has it, status ${f.status.replace("_", " ")}`}.`, link: `/issues?id=${f.id}`, severity: f.severity === "P1" || (breached && f.severity === "P2") ? "critical" : breached || f.severity === "P2" ? "warning" : "info", asOf: new Date(f.created_at).toISOString().slice(0, 10), owner: f.owner, department: f.department });
+    add({ id: `flag:${f.id}`, area: "risk", kind: breached ? "Issue past its deadline" : "Open issue", title: f.title, detail: `${f.ref}, ${f.severity}, ${f.category}. ${f.owner ?? "Nobody"}${f.ackBreached ? " has not acknowledged it in time" : f.resolveBreached ? " has not resolved it in time" : ` has it, status ${f.status.replace("_", " ")}`}.`, link: `/issues?id=${f.id}`, severity: f.severity === "P1" || (breached && f.severity === "P2") ? "critical" : breached || f.severity === "P2" ? "warning" : "info", asOf: new Date(f.created_at).toISOString().slice(0, 10), owner: f.owner, department: f.department, mine: f.mine.owner });
   }
   for (const r of (await listRequests(db, actor)).requests) {
     if (r.myTurn) add({ id: `request:${r.id}`, area: "governance", kind: "Waiting for your approval", title: r.name, detail: `${r.ref}${r.amount !== null ? `, ${money(r.amount, r.currency)}` : ""}${r.requester ? `, from ${r.requester}` : ""}.`, link: `/approvals?id=${r.id}`, severity: "warning", asOf: null });
@@ -98,6 +100,11 @@ export async function gather(db: Database, actor: Actor): Promise<{ facts: Fact[
   for (const t of talk) add({ id: `messages:${t.id}`, area: "communication", kind: "Unread messages for you", title: t.name || t.people, detail: `${plural(t.n, "unread message")} from ${t.people}.${t.named ? " You were mentioned." : ""}`, link: `/messages?id=${t.id}`, severity: t.named ? "warning" : "info", asOf: t.last.slice(0, 10) });
   const card = (await listScorecards(db, actor)).find((s) => s.isHealth);
   const order = { critical: 0, warning: 1, info: 2 };
+  for (const f of facts) {
+    // Things addressed to this person carry no owner. Imported records only have an owner's name.
+    f.mine ??= f.area === "communication" || f.kind === "Waiting for your approval" || f.id.startsWith("document:") || f.owner === actor.name;
+    f.need = f.severity === "critical" ? "urgent" : /decision|approv/i.test(f.kind) ? "decision" : f.severity === "warning" ? "action" : "aware";
+  }
   return { facts: facts.sort((a, b) => order[a.severity] - order[b.severity] || (a.asOf ?? "9").localeCompare(b.asOf ?? "9")), day, currency, health: card ? { score: card.score, coverage: card.coverage, name: card.name } : null, missing };
 }
 function areaOf(department: string | null): Area {
@@ -125,7 +132,6 @@ export function findInsights(facts: Fact[]): Insight[] {
   return out.sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"));
 }
 
-export const modes = { chief: ["Chief of Staff"], finance: ["Financial Analyst", "finance"], operations: ["Operations Analyst", "operations", "risk"], commercial: ["Commercial Analyst", "commercial", "finance"], people: ["People Analyst", "people"], risk: ["Risk Analyst", "risk"], strategy: ["Strategy Analyst", "strategy", "projects"], projects: ["Project Management Assistant", "projects"], compliance: ["Compliance Assistant", "risk", "knowledge"], knowledge: ["Knowledge Assistant", "knowledge"] } as const;
 export const askSchema = z.object({ question: z.string().trim().min(3, "Ask a question.").max(1000), mode: z.enum(Object.keys(modes) as [keyof typeof modes]).default("chief"), history: z.array(z.string().max(1000)).max(5).default([]) });
 const topics: Array<[RegExp, (f: Fact) => boolean]> = [
   [/approv/, (f) => /approv/i.test(f.kind)], [/overdue|late commit|commitment/, (f) => /commitment/i.test(f.kind)], [/decision|decide/, (f) => /decision/i.test(f.kind)], [/renew|contract|client/, (f) => Boolean(f.client)], [/invoice|receivable|owe|paid|payment|cash|debt/, (f) => /invoice|money/i.test(f.kind)],

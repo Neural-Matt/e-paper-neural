@@ -4,6 +4,7 @@ import { FormEvent, ReactNode, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { SelectField } from "@/components/admin/shared";
 import { formatWhen, isLate, isOpen, isWorking, Issue, severities, severityChip, severityLabels, statusLabel, TextArea, useLoad } from "@/components/issues/shared";
+import { Files } from "@/components/knowledge/Files";
 import { Discussion } from "@/components/messages/Discussion";
 import { Drawer } from "@/components/ui/Drawer";
 import { useToast } from "@/components/ui/Toast";
@@ -155,6 +156,11 @@ export function IssueDrawer({ issue, onClose, onChanged }: { issue: Issue; onClo
             <p className="whitespace-pre-wrap text-sm">{value}</p>
           </section>
         ))}
+
+        <section>
+          <h3 className="mb-2 text-sm font-semibold">Files</h3>
+          <Files key={issue.id} collection="flag" id={issue.id} canAdd />
+        </section>
 
         <section>
           <h3 className="mb-2 text-sm font-semibold">Discussion</h3>

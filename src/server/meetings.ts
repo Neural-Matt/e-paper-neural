@@ -97,7 +97,8 @@ export const meetingActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("assign"), id, text: z.string().trim().min(1, "Say what has to be done.").max(300), ownerId: id, due: z.string().refine(isDay, "Choose a valid date.") }),
   z.object({ action: z.literal("decide"), id, text: z.string().trim().min(1, "Write the decision.").max(1000), ownerId: id.nullable().default(null) }),
   z.object({ action: z.literal("track"), id, outcomeId: id, status: z.enum(["implemented", "verified", "dropped"]), note: z.string().trim().min(3, "Say what happened.").max(2000) }),
-  z.object({ action: z.enum(["submit", "approve", "cancel"]), id }),
+  z.object({ action: z.enum(["approve", "cancel"]), id }),
+  z.object({ action: z.literal("submit"), id, approverId: id.optional() }),
   z.object({ action: z.literal("return"), id, note: z.string().trim().min(3, "Say what to change.").max(2000) }),
 ]);
 export function actOnMeeting(db: Database, actor: Actor, input: z.infer<typeof meetingActionSchema>) {
@@ -150,9 +151,16 @@ export function actOnMeeting(db: Database, actor: Actor, input: z.infer<typeof m
           for (const p of await everyone()) if (p !== me) await tell(p, `Cancelled: ${m.title}`, "cancelled");
         } else if (input.action === "submit") {
           if (m.status !== "held") throw new AppError(409, "Write the notes first.", "wrong_state");
-          if (!m.approver_id) throw new AppError(400, "Choose who approves the minutes first.");
+          // An approver can still be chosen here, because the meeting's details are fixed once it has been held.
+          const approver = m.approver_id ?? input.approverId;
+          if (!approver) throw new AppError(400, "Choose who approves the minutes first.");
+          if (approver === m.organiser_id) throw new AppError(400, "Someone else has to approve the minutes.");
+          if (!m.approver_id) {
+            if (!(await tx.query("select 1 from membership where id = $1 and status = 'active'", [approver])).length) throw new AppError(400, "Choose active members only.");
+            await tx.query("update meeting set approver_id = $2 where id = $1", [m.id, approver]);
+          }
           await tx.query("update meeting set minutes_status = 'submitted', version = version + 1 where id = $1", [m.id]);
-          await tell(m.approver_id, `Approve the minutes: ${m.title}`, `minutes:${m.version}`);
+          await tell(approver, `Approve the minutes: ${m.title}`, `minutes:${m.version}`);
         } else {
           if (m.approver_id !== me) throw new AppError(403, "Only the approver can do this.", "forbidden");
           if (m.minutes_status !== "submitted") throw new AppError(409, "The minutes are not waiting for approval.", "wrong_state");

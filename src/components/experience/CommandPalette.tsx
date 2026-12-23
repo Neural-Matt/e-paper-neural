@@ -8,10 +8,12 @@ import {
   BarChart3,
   CheckCheck,
   CornerDownLeft,
+  FileSearch,
   Gavel,
   ListPlus,
   Loader2,
   MessageSquareText,
+  Plus,
   Presentation,
   Sparkles,
   Workflow,
@@ -21,6 +23,8 @@ import { ActionItem, DecisionItem } from "@/data/types";
 import { applyMetricValue } from "@/lib/metric-update";
 import { CaptureResult, parseCapture, people } from "@/lib/quick-capture";
 import { cn } from "@/lib/utils";
+import type { Hit } from "@/server/knowledge";
+import { api } from "@/state/shared-sync";
 import { useToast } from "@/components/ui/Toast";
 import { useDemoStore } from "@/state/demo-store";
 import { useAi } from "@/state/use-ai";
@@ -42,6 +46,14 @@ const EXAMPLES = [
   "Which projects are behind schedule?",
 ];
 
+/** Shortcuts to the pages where new work starts, for shared workspaces. */
+const QUICK_ACTIONS = [
+  ["New message", "/messages"],
+  ["New commitment", "/commitments"],
+  ["Raise an issue", "/issues"],
+  ["Start a request", "/approvals?tab=mine"],
+  ["Arrange a meeting", "/meetings"],
+] as const;
 
 export function CommandPalette() {
   const router = useRouter();
@@ -54,6 +66,31 @@ export function CommandPalette() {
   const [index, setIndex] = useState(0);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const selectedRef = useRef<HTMLButtonElement>(null);
+  const [found, setFound] = useState<{ term: string; results: Hit[]; error: string | null } | null>(null);
+  const term = query.trim();
+  const searching = paletteOpen && store.shared !== null && term.length >= 2;
+
+  // Waits until typing pauses, and drops any answer that arrives after the words have changed.
+  useEffect(() => {
+    if (!searching) return;
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      api<{ results: Hit[] }>(`/api/v1/search?q=${encodeURIComponent(term)}`).then(
+        ({ results }) => { if (!stale) setFound({ term, results, error: null }); },
+        (caught: Error) => { if (!stale) setFound({ term, results: [], error: caught.message }); },
+      );
+    }, 250);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+    };
+  }, [searching, term]);
+  const current = searching && found?.term === term ? found : null;
+
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: "nearest" });
+  }, [index]);
 
   // Global shortcut: Ctrl/Cmd+K
   useEffect(() => {
@@ -219,7 +256,34 @@ export function CommandPalette() {
         );
     }
 
+    const types = [...new Set((current?.results ?? []).map((h) => h.type))];
+    for (const type of types) {
+      current!.results.filter((h) => h.type === type).slice(0, 5).forEach((hit, i) =>
+        list.push({
+          id: `hit-${type}-${i}`,
+          group: type,
+          label: hit.title || "Untitled",
+          hint: hit.detail,
+          icon: FileSearch,
+          run: () => {
+            router.push(hit.link);
+            finish();
+          },
+        }),
+      );
+    }
+
     const commands: PaletteItem[] = [
+      ...(store.shared ? QUICK_ACTIONS.map(([label, href]) => ({
+        id: `quick-${label}`,
+        group: "Quick actions",
+        label,
+        icon: Plus,
+        run: () => {
+          router.push(href);
+          finish();
+        },
+      })) : []),
       ...navItems.filter((n) => isVisible(n, store.shared?.member.permissions)).map((n) => ({
         id: `nav-${n.href}`,
         group: "Go to",
@@ -266,7 +330,7 @@ export function CommandPalette() {
     return list;
     // saveCapture/finish are recreated each render but only read current state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, capture, data, storyPack, rankedSignals, presentationMode, ai.enabled, store.shared]);
+  }, [query, capture, data, storyPack, rankedSignals, presentationMode, ai.enabled, store.shared, current]);
 
   if (!paletteOpen) return null;
 
@@ -322,6 +386,9 @@ export function CommandPalette() {
         ) : null}
 
         <div className="max-h-[50vh] overflow-y-auto p-2">
+          {searching && !current ? <p role="status" className="px-2 py-1 text-xs text-[var(--ink-3)]">Searching...</p> : null}
+          {current?.error ? <p role="alert" className="px-2 py-1 text-xs text-[var(--critical-ink)]">{current.error}</p> : null}
+          {current && !current.error && !current.results.length ? <p role="status" className="px-2 py-1 text-xs text-[var(--ink-3)]">Nothing found in the workspace.</p> : null}
           {items.map((item, i) => {
             const header = item.group !== lastGroup ? item.group : null;
             lastGroup = item.group;
@@ -330,6 +397,7 @@ export function CommandPalette() {
               <div key={item.id}>
                 {header ? <p className="kicker px-2 pb-1 pt-2">{header}</p> : null}
                 <button
+                  ref={i === safeIndex ? selectedRef : undefined}
                   onMouseEnter={() => setIndex(i)}
                   onClick={() => void item.run()}
                   disabled={busy}

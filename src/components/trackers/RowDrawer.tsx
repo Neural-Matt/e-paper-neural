@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { formatWhen, useLoad } from "@/components/issues/shared";
+import { Files } from "@/components/knowledge/Files";
 import { Drawer } from "@/components/ui/Drawer";
 import type { Value } from "@/lib/formula";
 import { api } from "@/state/shared-sync";
@@ -68,6 +69,8 @@ export function RowDrawer({ tracker, row, links, people, currency, canEdit, init
       </form>
       {row ? (
         <div className="mt-5 space-y-2">
+          <h3 className="text-sm font-semibold">Files</h3>
+          <Files key={row.id} collection="tracker_row" id={row.id} canAdd={canEdit} />
           <button type="button" className="btn btn-sm" aria-expanded={history} onClick={() => setHistory(!history)}>{history ? "Hide history" : "Show history"}</button>
           {history ? <History trackerId={tracker.id} rowId={row.id} /> : null}
         </div>
