@@ -19,7 +19,7 @@ const a = await person("alice"), c = await person("client", { width: 390, height
 const mail = (n) => `${n}-${stamp}@example.test`, month = new Date().toISOString().slice(0, 7);
 const cron = () => a.context().request.get(base + "/api/cron/tick", { headers: { authorization: "Bearer local-cron-secret-123" } });
 await stage("setup", async () => {
-  await call(a, "/api/v1/onboarding", { kind: "create", setupCode: "local-setup-code", organisation: "Phase3 " + stamp, name: "Alice", email: mail("alice"), password: PW }); await call(a, "/api/auth/sign-in/email", { email: mail("alice"), password: PW });
+  await call(a, "/api/v1/onboarding", { kind: "create", requireMfa: false, setupCode: "local-setup-code", organisation: "Phase3 " + stamp, name: "Alice", email: mail("alice"), password: PW }); await call(a, "/api/auth/sign-in/email", { email: mail("alice"), password: PW });
   const inv = await call(a, "/api/v1/invitations", { email: mail("cleo"), name: "Cleo", role: "partner" }), token = inv.token ?? new URL(inv.link).searchParams.get("token") ?? inv.link.split("/").pop().replace(/^.*[=#]/, "");
   await call(c, "/api/v1/onboarding", { kind: "accept", token, password: PW }); await call(c, "/api/auth/sign-in/email", { email: mail("cleo"), password: PW }); check("set up", true);
 });

@@ -1,8 +1,9 @@
 import "server-only";
 import { z } from "zod";
 import type { Database, Tx } from "./db";
-import { assertGrantable } from "./onboarding";
+import { assertAssignable, assertGrantable, reportAssignment } from "./onboarding";
 import { can, Capability, collections, PermissionSet, scopeFor } from "./permissions";
+import { notify } from "./notify";
 import { getPolicy, Policy } from "./policy";
 import { Actor, AppError, requireCapability, withTenant } from "./tenancy";
 
@@ -13,7 +14,7 @@ export const permissionSchema = z.object({
   resources: z
     .object({ people: access, work: access, decisions: access, projects: access, commercial: access, finance: access, performance: access, sources: access, issues: access })
     .refine((r) => Object.values(r).every((a) => rank[a.write] <= rank[a.read]), "People cannot change records they are not able to see."),
-  capabilities: z.array(z.enum(["members.manage", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use", "issues.confidential", "announcements.publish", "updates.manage", "workflows.manage"])).transform((c) => [...new Set(c)]),
+  capabilities: z.array(z.enum(["members.manage", "members.assign", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use", "issues.confidential", "announcements.publish", "updates.manage", "workflows.manage", "requests.view_all"])).transform((c) => [...new Set(c)]),
 }) satisfies z.ZodType<PermissionSet>;
 export const unitTypes = ["subsidiary", "country", "region", "branch", "business_unit", "department", "team", "cost_centre"] as const;
 
@@ -38,6 +39,9 @@ export function getAdmin(db: Database, actor: Actor) {
   return withTenant(db, actor, async (tx) => ({
     tenant: (await tx.query("select id, name, currency, timezone, require_mfa as \"requireMfa\", coalesce((settings->>'emailDetails')::boolean, false) as \"emailDetails\" from tenant"))[0],
     members: !people ? [] : await tx.query(`select id, display_name as name, email, job_title as "jobTitle", role_key as role, org_unit_id as "orgUnitId", manager_id as "managerId", status from membership where status <> 'removed' order by display_name`),
+    // Only people who manage departments can act on these.
+    unmatched: can(actor.permissions, "tenant.manage") ? await unmatched(tx) : [],
+    aliases: can(actor.permissions, "tenant.manage") ? await tx.query('select id, alias, org_unit_id as "unitId" from department_alias order by alias') : [],
     units: await tx.query(`select o.id, o.name, o.type, o.parent_id as "parentId", o.head_id as "headId", (select count(*)::int from membership m where m.org_unit_id = o.id and m.status <> 'removed') as members from org_unit o order by o.name`),
     roles: await tx.query(`select r.key, r.name, r.permissions, r.is_system as "isSystem",
       (exists (select 1 from membership m where m.role_key = r.key) or exists (select 1 from invitation i where i.role_key = r.key)) as "inUse", (select count(*)::int from membership m where m.role_key = r.key and m.status <> 'removed') as members from role r order by r.is_system desc, r.name`),
@@ -51,8 +55,8 @@ export function updateMember(db: Database, actor: Actor, change: MemberChange) {
   requireCapability(actor, "members.manage");
   return withTenant(db, actor, async (tx) => {
     await lock(tx, actor);
-    const [member] = await tx.query<{ role_key: string; org_unit_id: string | null; manager_id: string | null; job_title: string; status: string; permissions: PermissionSet }>(
-      "select m.role_key, m.org_unit_id, m.manager_id, m.job_title, m.status, r.permissions from membership m join role r on r.key = m.role_key where m.id = $1 and m.status <> 'removed'", [change.id]);
+    const [member] = await tx.query<{ name: string; role_key: string; org_unit_id: string | null; manager_id: string | null; job_title: string; status: string; permissions: PermissionSet }>(
+      "select m.display_name as name, m.role_key, m.org_unit_id, m.manager_id, m.job_title, m.status, r.permissions from membership m join role r on r.key = m.role_key where m.id = $1 and m.status <> 'removed'", [change.id]);
     if (!member) throw new AppError(404, "Member not found.", "not_found");
     const next = {
       role: change.role ?? member.role_key, status: change.status ?? member.status, jobTitle: change.jobTitle ?? member.job_title,
@@ -62,11 +66,16 @@ export function updateMember(db: Database, actor: Actor, change: MemberChange) {
     if (change.id === actor.membershipId && (next.role !== member.role_key || next.status !== member.status || next.unit !== member.org_unit_id)) {
       throw new AppError(403, "You cannot change your own access. Ask another administrator.", "forbidden");
     }
-    assertGrantable(actor, member.permissions);
+    await assertAssignable(tx, actor, member.permissions);
+    let access = member.permissions, roleName = "";
     if (next.role !== member.role_key) {
-      const [role] = await tx.query<{ permissions: PermissionSet }>("select permissions from role where key = $1", [next.role]);
+      const [role] = await tx.query<{ name: string; permissions: PermissionSet }>("select name, permissions from role where key = $1", [next.role]);
       if (!role) throw new AppError(400, "Unknown role.");
-      assertGrantable(actor, role.permissions);
+      access = role.permissions; roleName = role.name;
+    }
+    if (next.role !== member.role_key || next.unit !== member.org_unit_id) {
+      await assertAssignable(tx, actor, access, next.unit);
+      await reportAssignment(tx, actor, roleName ? `made ${member.name} ${roleName}` : `moved ${member.name} to another department`, `member:${change.id}:${crypto.randomUUID()}`);
     }
     if (next.unit && !(await tx.query("select 1 from org_unit where id = $1", [next.unit])).length) throw new AppError(400, "Unknown department.");
     if (next.manager && next.manager !== member.manager_id) {
@@ -82,6 +91,33 @@ export function updateMember(db: Database, actor: Actor, change: MemberChange) {
     await assertAdministratorRemains(tx);
     return {};
   });
+}
+
+/** For someone who has lost their phone and backup codes. They still need their password, and set it up again at the next sign-in. */
+export async function resetTwoStep(db: Database, actor: Actor, memberId: string) {
+  requireCapability(actor, "members.manage");
+  if (memberId === actor.membershipId) throw new AppError(403, "Ask another administrator to reset yours.", "forbidden");
+  const target = await withTenant(db, actor, async (tx) => {
+    await lock(tx, actor);
+    const [m] = await tx.query<{ name: string; user_id: string | null; permissions: PermissionSet }>("select m.display_name as name, m.user_id, r.permissions from membership m join role r on r.key = m.role_key where m.id = $1 and m.status = 'active'", [memberId]);
+    if (!m?.user_id) throw new AppError(404, "Member not found.", "not_found");
+    await assertAssignable(tx, actor, m.permissions);
+    return m;
+  });
+  await db.transaction(async (tx) => {
+    // Sign-in details belong to the person, not to one organisation, so nobody can reset them for a member of another one.
+    if ((await tx.query("select 1 from membership where user_id = $1 and tenant_id <> $2 and status <> 'removed'", [target.user_id, actor.tenantId])).length) throw new AppError(409, "This person also belongs to another organisation, so it cannot be reset here.", "shared_account");
+    await tx.query("delete from auth_two_factor where user_id = $1", [target.user_id]);
+    await tx.query("update auth_user set two_factor_enabled = false where id = $1", [target.user_id]);
+    await tx.query("delete from auth_session where user_id = $1", [target.user_id]);
+    await tx.query(`insert into audit_log(tenant_id, actor_id, action, entity, entity_id, before, after) values ($1, $2, 'update', 'membership', $3, jsonb_build_object('display_name', $4::text, 'two_step_verification', 'on'), jsonb_build_object('display_name', $4::text, 'two_step_verification', 'reset'))`, [actor.tenantId, actor.membershipId, memberId, target.name]);
+  });
+  await withTenant(db, actor, async (tx) => {
+    const key = `mfa:${crypto.randomUUID()}`;
+    await reportAssignment(tx, actor, `reset two-step verification for ${target.name}`, key);
+    await notify(tx, actor.tenantId, { to: memberId, kind: "two_step_reset", category: "system", critical: true, title: `${actor.name} reset your two-step verification`, body: "If you did not ask for this, tell your administrator now.", link: "/settings", key });
+  });
+  return {};
 }
 
 export function revokeInvitation(db: Database, actor: Actor, id: string) {
@@ -105,6 +141,7 @@ export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
     if (input.headId && !(await tx.query("select 1 from membership where id = $1 and status = 'active'", [input.headId])).length) throw new AppError(400, "Choose an active member as head.");
     if (!input.id) {
       const [row] = await tx.query<{ id: string }>("insert into org_unit(tenant_id, name, type, parent_id, head_id) values ($1, $2, $3, $4, $5) returning id", [actor.tenantId, input.name, input.type, input.parentId, input.headId ?? null]);
+      await adoptName(tx, input.name);
       return { id: row.id };
     }
     const [unit] = await tx.query<{ name: string; type: string }>("select name, type from org_unit where id = $1", [input.id]);
@@ -113,7 +150,12 @@ export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
     const [loop] = await tx.query("with recursive up as (select id, parent_id from org_unit where id = $1 union select o.id, o.parent_id from org_unit o join up on o.id = up.parent_id) select 1 from up where id = $2", [input.parentId, input.id]);
     if (loop) throw new AppError(400, "A department cannot sit inside itself.");
     await tx.query("update org_unit set name = $2, type = $3, parent_id = $4, head_id = case when $5 then $6 else head_id end where id = $1", [input.id, input.name, input.type, input.parentId, input.headId !== undefined, input.headId ?? null]);
-    if (unit.name !== input.name) await renameDepartment(tx, unit.name, input.name);
+    if (unit.name !== input.name) {
+      await renameDepartment(tx, unit.name, input.name);
+      await adoptName(tx, input.name);
+      // Files and habits keep using the old name for a while.
+      await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) select $1, plain_name($2), $3 where not exists (select 1 from org_unit where plain_name(name) = plain_name($2)) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, unit.name, input.id]);
+    }
     return { id: input.id };
   });
 }
@@ -126,7 +168,46 @@ async function renameDepartment(tx: Tx, from: string, to: string) {
                    || case when data->>'businessArea' = $1 then jsonb_build_object('businessArea', $2::text) else '{}'::jsonb end
      where department = $1`, [from, to]);
   await tx.query("update flag set department = $2 where department = $1", [from, to]);
-  for (const table of ["update_entry", "kpi", "scorecard", "contract", "strategy_item"]) await tx.query(`update ${table} set department = $2 where department = $1`, [from, to]);
+  for (const table of ["update_entry", "kpi", "scorecard", "contract", "strategy_item", "brief_schedule"]) await tx.query(`update ${table} set department = $2 where department = $1`, [from, to]);
+}
+const filed = ["flag", "update_entry", "kpi", "scorecard", "contract", "strategy_item", "brief_schedule"];
+/** Moves everything filed under a spelling of `name` to the department that now answers to it. The database swaps the name itself. */
+async function relink(tx: Tx, name: string) {
+  try {
+    await tx.query("update record set department = department, version = version + 1, updated_at = now() where department is not null and plain_name(department) = plain_name($1) and department <> official_department(tenant_id, department)", [name]);
+    for (const table of filed) await tx.query(`update ${table} set department = department where department is not null and plain_name(department) = plain_name($1) and department <> official_department(tenant_id, department)`, [name]);
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") throw new AppError(409, "Two KPIs with the same name would end up in one department. Rename one of them first.", "exists");
+    throw error;
+  }
+}
+/** A department's own name beats any other department's old or short name. */
+async function adoptName(tx: Tx, name: string) {
+  await tx.query("delete from department_alias where alias = plain_name($1)", [name]);
+  await relink(tx, name);
+}
+/** Names on records that match no department. Department heads cannot see these records, so they need linking. */
+const unmatched = (tx: Tx) => tx.query<{ name: string; count: number }>(
+  `select x.department as name, count(*)::int as count from (select department from record where deleted_at is null union all select department from kpi where active union all select department from strategy_item where archived_at is null
+     ${["flag", "update_entry", "scorecard", "contract", "brief_schedule"].map((t) => `union all select department from ${t}`).join(" ")}) x
+   where x.department is not null and not exists (select 1 from org_unit o where o.name = x.department) group by x.department order by count(*) desc, x.department limit 200`);
+export function linkDepartment(db: Database, actor: Actor, input: { name: string; unitId: string }) {
+  requireCapability(actor, "tenant.manage");
+  return withTenant(db, actor, async (tx) => {
+    await lock(tx, actor);
+    if (!(await tx.query("select 1 from org_unit where id = $1", [input.unitId])).length) throw new AppError(400, "Unknown department.");
+    if ((await tx.query("select 1 from org_unit where plain_name(name) = plain_name($1) and id <> $2", [input.name, input.unitId])).length) throw new AppError(409, "Another department has this name.", "exists");
+    await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) values ($1, plain_name($2), $3) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, input.name, input.unitId]);
+    await relink(tx, input.name);
+    return {};
+  });
+}
+export function unlinkDepartment(db: Database, actor: Actor, id: string) {
+  requireCapability(actor, "tenant.manage");
+  return withTenant(db, actor, async (tx) => {
+    if (!(await tx.query("delete from department_alias where id = $1 returning id", [id])).length) throw new AppError(404, "Not found.", "not_found");
+    return {};
+  });
 }
 
 export function deleteUnit(db: Database, actor: Actor, id: string) {
@@ -262,7 +343,7 @@ export function listAudit(db: Database, actor: Actor, filter: { before?: number;
   if (actor.permissions.resources.issues?.read === "all") readable.push("flag");
   if (scopeFor(actor.permissions, "kpis", "read") === "all") readable.push("kpi", "kpi_reading", "scorecard", "strategy_item");
   if (scopeFor(actor.permissions, "opportunities", "read") === "all") readable.push("contract", "contract_period", "contract_pack");
-  if (can(actor.permissions, "workflows.manage")) readable.push("workflow_run", "approval");
+  if (can(actor.permissions, "requests.view_all")) readable.push("workflow_run", "approval");
   const size = filter.limit ?? 50;
   return withTenant(db, actor, async (tx) => {
     const rows = await tx.query<AuditRow>(

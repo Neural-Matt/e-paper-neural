@@ -18,7 +18,7 @@ Scopes are ordered: `none` < `own` < `department` < `all`.
 Notes from the code:
 
 - A resource with no entry in a role's permissions is treated as `none` (`scopeFor` falls back to `none`).
-- `department` matching compares the record's department text with org unit **names** (exact, case-sensitive). The actor's unit list comes from the org tree below the actor's own unit (`resolveActor`). An actor with no org unit has an empty list, so `department` gives them only their own records.
+- `department` matching compares the record's department text with org unit **names**. The database swaps other spellings, linked short names and old names for the official name whenever a record is saved (`official_department`, migration 0010). Names it cannot match are listed under Administration, Departments. The actor's unit list comes from the org tree below the actor's own unit (`resolveActor`). An actor with no org unit has an empty list, so `department` gives them only their own records.
 - Reads are filtered in SQL (`listRecords`). Writes and deletes check the same rules in code (`inScope`).
 
 ## Resources and their collections
@@ -37,7 +37,7 @@ Notes from the code:
 
 ## Capabilities
 
-A capability is a right to do one thing, separate from scopes. There are 12: `members.manage`, `roles.manage`, `tenant.manage`, `audit.read`, `decisions.decide`, `data.export`, `data.import`, `ai.use`, `issues.confidential`, `announcements.publish`, `updates.manage`, `workflows.manage`. What each allows, and which roles hold it, is in [roles-matrix.md](roles-matrix.md#default-roles-and-capabilities).
+A capability is a right to do one thing, separate from scopes. There are 14: `members.manage`, `members.assign`, `roles.manage`, `tenant.manage`, `audit.read`, `decisions.decide`, `data.export`, `data.import`, `ai.use`, `issues.confidential`, `announcements.publish`, `updates.manage`, `workflows.manage`, `requests.view_all`. What each allows, and which roles hold it, is in [roles-matrix.md](roles-matrix.md#default-roles-and-capabilities).
 
 `data.export` is checked by `POST /api/v1/exports`. See [roles-matrix.md](roles-matrix.md#exports) for what that does and does not prevent.
 

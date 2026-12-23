@@ -6,6 +6,7 @@ import { FormError, SubmitButton, useSubmit } from "@/components/account/Account
 import { LoadState } from "@/components/admin/shared";
 import { CheckList } from "@/components/commitments/fields";
 import { formatDay, formatWhen } from "@/components/commitments/shared";
+import { useExport } from "@/components/data/use-export";
 import { useLoad } from "@/components/issues/shared";
 import { num } from "@/components/trackers/ui";
 import { Drawer } from "@/components/ui/Drawer";
@@ -69,6 +70,7 @@ function ShareForm({ edition, shared, onClose, onSaved }: { edition: Edition; sh
 
 export function BriefView({ id, shared }: { id: string; shared: WorkspacePayload }) {
   const { data, error, reload } = useLoad<{ edition: Edition }>(`/api/v1/briefs?id=${encodeURIComponent(id)}`);
+  const exporter = useExport();
   const [sharing, setSharing] = useState(false);
   const back = <Link href="/briefs" className="btn btn-sm no-print">All briefs</Link>;
   if (!data) return <div className="space-y-3">{back}<LoadState error={error} retry={() => void reload()} /></div>;
@@ -81,7 +83,7 @@ export function BriefView({ id, shared }: { id: string; shared: WorkspacePayload
         title={e.title}
         description={`For ${formatDay(e.period)} · made ${formatWhen(e.createdAt)} for ${e.reader}${c.department ? ` · ${c.department} only` : ""}`}
         actions={<>
-          <button type="button" className="btn" onClick={() => window.print()}>Print or save as PDF</button>
+          {exporter.allowed ? <button type="button" className="btn" onClick={() => void exporter.print(e.title)}>Print or save as PDF</button> : null}
           {e.mine ? <button type="button" className="btn btn-primary" onClick={() => setSharing(true)}>Share with staff</button> : null}
         </>}
       />

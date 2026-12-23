@@ -3,11 +3,12 @@
 import { FormEvent, useState } from "react";
 import { Plus } from "lucide-react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
-import { capabilityLabels, grantable, resourceLabels, Role, scopeLabels, scopeRank, scopes, SelectField, TableCard, TabProps } from "@/components/admin/shared";
+import { capabilityLabels, resourceLabels, Role, scopeLabels, scopeRank, scopes, SelectField, TableCard, TabProps } from "@/components/admin/shared";
 import { Drawer } from "@/components/ui/Drawer";
 import { useToast } from "@/components/ui/Toast";
 import type { Capability, PermissionSet, Resource, Scope } from "@/server/permissions";
 import { useDemoStore } from "@/state/demo-store";
+import { covers } from "@/server/permissions";
 import { api } from "@/state/shared-sync";
 
 const cell = "px-4 py-2.5 text-[var(--ink-2)]";
@@ -41,7 +42,7 @@ export function RolesTab({ data, reload }: TabProps) {
   const lockedWhy = (role: Role) =>
     role.key === "super_admin" ? "The Super Administrator role cannot be changed."
     : role.key === shared.member.role ? "This is your own role. Ask another administrator to change it."
-    : !grantable(shared.member.permissions, role.permissions) ? "This role has more access than yours."
+    : !covers(shared.member.permissions, role.permissions) ? "This role has more access than yours."
     : null;
 
   const remove = (role: Role) => {
@@ -101,7 +102,7 @@ function RoleDrawer({ editing: { role, copyFrom }, locked, mine, data, reload, o
   const [name, setName] = useState(role?.name ?? "");
   const [from, setFrom] = useState(copyFrom);
   const [set, setSet] = useState(() => (role ? complete(role.permissions) : complete(source(copyFrom), mine)));
-  const reduced = !role && from && !grantable(mine, source(from) ?? { resources: {}, capabilities: [] });
+  const reduced = !role && from && !covers(mine, source(from) ?? { resources: {}, capabilities: [] });
 
   const change = (resource: Resource, mode: "read" | "write", scope: Scope) => {
     const access = { ...set.resources[resource]!, [mode]: scope };

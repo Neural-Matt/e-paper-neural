@@ -282,3 +282,29 @@ body {
     break-inside: avoid;
   }
 }
+
+/* Who printed a page, on every sheet. People who may not export print only a notice, unless the server agreed to this page. */
+.print-stamp,
+.print-refused {
+  display: none;
+}
+
+@media print {
+  .print-stamp {
+    display: block;
+    position: fixed;
+    bottom: 0;
+    right: 0;
+    font-size: 8pt;
+    color: #555;
+    background: #fff;
+  }
+  /* Everything is covered, including drawers drawn outside the page itself. */
+  html:not([data-print="agreed"]):has(.print-refused) body * {
+    display: none !important;
+  }
+  html:not([data-print="agreed"]):has(.print-refused) body *:has(.print-refused),
+  html:not([data-print="agreed"]):has(.print-refused) body .print-refused {
+    display: block !important;
+  }
+}

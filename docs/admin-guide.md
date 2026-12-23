@@ -14,7 +14,7 @@ If you already have records in this browser, go to **Settings** and use **Copy t
 
 Go to **Settings**, find **Two-step verification**, and choose **Turn on**. Keep the backup codes somewhere safe.
 
-To require it for everyone, open **Administration**, **Organisation**, tick **Require two-step verification** and press **Save settings**.
+New organisations require it from the start, unless that was unticked during setup. To change this, open **Administration**, **Organisation**, tick **Require two-step verification** and press **Save settings**.
 
 ## Set up departments
 
@@ -86,3 +86,14 @@ Open **Administration**, **Audit log**. Choose a **Kind** and press **View**, th
 ## Things administrators cannot see
 
 Private trackers that are not shared with you, meetings you are not part of, and other people's brief editions.
+
+## Someone lost their phone
+They can sign in with a backup code. Without one, open **Administration**, **Members** and press **Reset two-step** beside their name. First check that it is really them asking, for example by calling them. They are signed out everywhere and set it up again at the next sign-in.
+
+Keep at least two Super Administrators, because nobody can reset their own.
+
+## Let IT manage accounts without seeing the business
+Give them the role **IT Administrator**. They can invite, move and suspend ordinary staff, but see no finance, projects or decisions. Super Administrators get a notice each time access is given.
+
+## Department names that do not match
+Open **Administration**, **Departments**. If records use a name Titan does not know, such as "Ops", it is listed at the top. Choose the right department once. Titan moves the existing records and remembers the name.

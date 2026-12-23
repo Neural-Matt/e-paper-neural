@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { allowAccountCreation, getAuth } from "./auth";
-import type { Database } from "./db";
-import { can, defaultRoles, PermissionSet } from "./permissions";
+import type { Database, Tx } from "./db";
+import { notify } from "./notify";
+import { assignable, covers, defaultRoles, PermissionSet } from "./permissions";
 import { Actor, AppError, createTenant, requireCapability, withTenant } from "./tenancy";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -20,25 +21,36 @@ async function createAccount(db: Database, input: { name: string; email: string;
 }
 
 /** Creates an organisation and its first administrator. Needs the setup code, so strangers cannot claim a deployment. */
-export async function createOrganisation(db: Database, input: { setupCode: string; organisation: string; name: string; email: string; password: string }) {
+export async function createOrganisation(db: Database, input: { setupCode: string; organisation: string; name: string; email: string; password: string; requireMfa?: boolean }) {
   if (!setupCodeValid(input.setupCode)) throw new AppError(403, "That setup code is not valid.", "bad_setup_code");
   const userId = await createAccount(db, input);
   try {
-    return await createTenant(db, { name: input.organisation, userId, displayName: input.name, email: input.email.toLowerCase() });
+    return await createTenant(db, { name: input.organisation, userId, displayName: input.name, email: input.email.toLowerCase(), requireMfa: input.requireMfa });
   } catch (error) {
     await db.query("delete from auth_user where id = $1", [userId]);
     throw error;
   }
 }
 
-const rank = { none: 0, own: 1, department: 2, all: 3 };
 /** Nobody may hand out more access than they hold themselves. */
 export function assertGrantable(actor: Actor, target: PermissionSet) {
-  const wider = Object.entries(target.resources).some(([resource, access]) => {
-    const mine = actor.permissions.resources[resource as keyof PermissionSet["resources"]];
-    return rank[access!.read] > rank[mine?.read ?? "none"] || rank[access!.write] > rank[mine?.write ?? "none"];
-  });
-  if (wider || target.capabilities.some((c) => !can(actor.permissions, c))) throw new AppError(403, "You cannot grant more access than you have.", "forbidden");
+  if (!covers(actor.permissions, target)) throw new AppError(403, "You cannot grant more access than you have.", "forbidden");
+}
+/**
+ * Giving someone a role and a place. People who only run accounts may give ordinary roles without holding that access,
+ * but not at the top of the organisation, where "their department" would mean everything.
+ */
+export async function assertAssignable(tx: Tx, actor: Actor, target: PermissionSet, unitId?: string | null) {
+  if (covers(actor.permissions, target)) return;
+  if (!assignable(actor.permissions, target)) throw new AppError(403, "You cannot grant more access than you have.", "forbidden");
+  if (unitId && (await tx.query("select 1 from org_unit where id = $1 and type = 'group'", [unitId])).length) throw new AppError(403, "Choose a department. Only someone with full access can place people at the top of the organisation.", "forbidden");
+}
+/** Tells the Super Administrators when anyone else gives out access, so a made-up account is noticed. */
+export async function reportAssignment(tx: Tx, actor: Actor, what: string, key: string) {
+  if (actor.roleKey === "super_admin") return;
+  for (const m of await tx.query<{ id: string }>("select id from membership where role_key = 'super_admin' and status = 'active' and id <> $1", [actor.membershipId])) {
+    await notify(tx, actor.tenantId, { to: m.id, kind: "access_given", category: "system", critical: true, title: `${actor.name} ${what}`, body: "Check that you expected this.", link: "/administration", key: `access:${key}` });
+  }
 }
 
 export async function invite(db: Database, actor: Actor, input: { email: string; name: string; role: string; orgUnitId?: string }) {
@@ -46,9 +58,9 @@ export async function invite(db: Database, actor: Actor, input: { email: string;
   const token = randomBytes(32).toString("base64url");
   const email = input.email.toLowerCase();
   return withTenant(db, actor, async (tx) => {
-    const [role] = await tx.query<{ permissions: PermissionSet }>("select permissions from role where key = $1", [input.role]);
+    const [role] = await tx.query<{ name: string; permissions: PermissionSet }>("select name, permissions from role where key = $1", [input.role]);
     if (!role) throw new AppError(400, "Unknown role.");
-    assertGrantable(actor, role.permissions);
+    await assertAssignable(tx, actor, role.permissions, input.orgUnitId);
     if (input.orgUnitId && !(await tx.query("select 1 from org_unit where id = $1", [input.orgUnitId])).length) throw new AppError(400, "Unknown department.");
     const [taken] = await tx.query("select 1 from membership where status <> 'removed' and (lower(email) = $1 or lower(display_name) = lower($2))", [email, input.name]);
     if (taken) throw new AppError(409, "Someone with that name or email is already a member.", "exists");
@@ -59,6 +71,7 @@ export async function invite(db: Database, actor: Actor, input: { email: string;
        values ($1, $2, $3, $4, $5, $6, $7, now() + interval '7 days') returning id`,
       [actor.tenantId, email, input.name, input.role, input.orgUnitId ?? null, hash(token), actor.membershipId],
     );
+    await reportAssignment(tx, actor, `invited ${input.name} as ${role.name}`, `invite:${row.id}`);
     return { id: row.id, token };
   });
 }

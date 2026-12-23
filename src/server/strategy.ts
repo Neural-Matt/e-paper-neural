@@ -4,7 +4,7 @@ import { measured, visibleKpis } from "./kpis";
 import { logEvent, notify } from "./notify";
 import { scopeFor } from "./permissions";
 import { isDay } from "./policy";
-import { inScope } from "./records";
+import { inScope, officialDepartment } from "./records";
 import { Actor, AppError, withTenant } from "./tenancy";
 
 const id = z.string().min(1).max(100), ids = z.array(id).max(100).default([]);
@@ -25,7 +25,7 @@ const canSee = (actor: Actor, s: Item) => (insider(actor) && ["vision", "mission
 
 export function saveStrategy(db: Database, actor: Actor, input: z.infer<typeof strategySchema>) {
   return withTenant(db, actor, async (tx) => {
-    const next = { owner_id: input.ownerId, department: input.department || null };
+    const next = { owner_id: input.ownerId, department: await officialDepartment(tx, actor, input.department) };
     const [old] = input.id ? await tx.query<Item>("select * from strategy_item where id = $1 for update", [input.id]) : [];
     if (input.id && (!old || !canSee(actor, old))) throw new AppError(404, "Item not found.", "not_found");
     if (!inScope(actor, scope(actor, "write"), next) || (old && !inScope(actor, scope(actor, "write"), old))) throw new AppError(403, "You can only change strategy items for your own department.", "forbidden");

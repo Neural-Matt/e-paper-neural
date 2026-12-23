@@ -17,7 +17,7 @@ function Approvals({ shared }: { shared: WorkspacePayload }) {
   const params = useSearchParams();
   const manage = can(shared.member.permissions, "workflows.manage");
   const tabs = [
-    ["for-me", "For me"], ["mine", "My requests"], ...(manage ? [["all", "All"]] : []), ["delegation", "Delegation"], ...(manage ? [["workflows", "Workflows"]] : []),
+    ["for-me", "For me"], ["mine", "My requests"], ...(manage || can(shared.member.permissions, "requests.view_all") ? [["all", can(shared.member.permissions, "requests.view_all") ? "All" : "My workflows"]] : []), ["delegation", "Delegation"], ...(manage ? [["workflows", "Workflows"]] : []),
   ];
   const tab = tabs.find(([id]) => id === params.get("tab"))?.[0] ?? "for-me";
   return (

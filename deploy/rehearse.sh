@@ -19,7 +19,7 @@ ss -ltnH | awk '{print $4}' | { grep -E ':(5432|3000)$' || true; } | { grep -vE 
 refute grep -rqs "$(sed -n 's/^CRON_SECRET=//p' /etc/titan/titan.env)" /etc/systemd/system
 step "Create an organisation and sign in over HTTPS"
 code="$(sed -n 's/^TITAN_SETUP_CODE=//p' /etc/titan/titan.env)"; password="rehearsal only password"
-api -X POST "$site/api/v1/onboarding" -d "{\"kind\":\"create\",\"setupCode\":\"$code\",\"organisation\":\"Rehearsal\",\"name\":\"Alice\",\"email\":\"alice@example.test\",\"password\":\"$password\"}" > /dev/null
+api -X POST "$site/api/v1/onboarding" -d "{\"kind\":\"create\",\"requireMfa\":false,\"setupCode\":\"$code\",\"organisation\":\"Rehearsal\",\"name\":\"Alice\",\"email\":\"alice@example.test\",\"password\":\"$password\"}" > /dev/null
 api -X POST "$site/api/auth/sign-in/email" -d "{\"email\":\"alice@example.test\",\"password\":\"$password\"}" > /dev/null
 save() { api -X PUT "$site/api/v1/records" -d "{\"collection\":\"actions\",\"data\":{\"id\":\"$1\",\"title\":\"$1\",\"owner\":\"Alice\",\"dueDate\":\"2026-01-05\",\"status\":\"Open\",\"priority\":\"High\"}}" > /dev/null; }
 save kept-record

@@ -6,6 +6,7 @@ import { AiBriefCard } from "@/components/experience/AiBriefCard";
 import { useActOnSignal } from "@/components/experience/SignalDrawer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SeverityChip } from "@/components/ui/SignalBits";
+import { useExport } from "@/components/data/use-export";
 import { useToast } from "@/components/ui/Toast";
 import { Signal } from "@/data/types";
 import { buildLocalBrief } from "@/lib/local-brief";
@@ -24,6 +25,7 @@ const order = ["Finance", "Commercial", "Projects", "Performance", "People & com
 
 export default function DailyBriefPage() {
   const { pushToast } = useToast();
+  const exporter = useExport();
   const { data, storyPack, rankedSignals, health, reviewedSignalIds, markSignalsReviewed } = useDemoStore();
   const act = useActOnSignal();
 
@@ -68,9 +70,11 @@ export default function DailyBriefPage() {
         description="Today's edition, generated live from your data."
         actions={
           <>
-            <button className="btn" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" /> Print / PDF
-            </button>
+            {exporter.allowed ? (
+              <button className="btn" onClick={() => void exporter.print("Daily brief")}>
+                <Printer className="h-4 w-4" /> Print / PDF
+              </button>
+            ) : null}
             <button
               className="btn"
               onClick={async () => {

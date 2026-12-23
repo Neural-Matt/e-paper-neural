@@ -19,7 +19,7 @@ let ids = {};
 await stage("setup", async () => {
   const mail = (n) => `${n}-${stamp}@example.test`;
   const login = (p, n) => call(p, "/api/auth/sign-in/email", { email: mail(n), password: PW });
-  await call(a, "/api/v1/onboarding", { kind: "create", setupCode: "local-setup-code", organisation: "Phase2 " + stamp, name: "Alice", email: mail("alice"), password: PW });
+  await call(a, "/api/v1/onboarding", { kind: "create", requireMfa: false, setupCode: "local-setup-code", organisation: "Phase2 " + stamp, name: "Alice", email: mail("alice"), password: PW });
   await login(a, "alice");
   const s = await get(a, "/api/v1/session"); const root = (await get(a, "/api/v1/admin")).units.find((u) => u.type === "group").id;
   const unit = await call(a, "/api/v1/admin/units", { name: "Operations", type: "department", parentId: root }, "put");

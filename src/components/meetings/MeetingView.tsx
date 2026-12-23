@@ -5,6 +5,7 @@ import { FormEvent, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { LoadState, SelectField } from "@/components/admin/shared";
 import { formatDay, stateLabels } from "@/components/commitments/shared";
+import { useExport } from "@/components/data/use-export";
 import { TextArea, useLoad } from "@/components/issues/shared";
 import { Files } from "@/components/knowledge/Files";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -21,6 +22,7 @@ export function MeetingView({ id, shared }: { id: string; shared: WorkspacePaylo
   const { data, at, error, reload } = useLoad<MeetingDetail>(`/api/v1/meetings?id=${encodeURIComponent(id)}`);
   const { busy, error: failed, run } = useSubmit();
   const { pushToast } = useToast();
+  const exporter = useExport();
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
   const [approverId, setApproverId] = useState("");
@@ -58,7 +60,7 @@ export function MeetingView({ id, shared }: { id: string; shared: WorkspacePaylo
         actions={<>
           {can.organise && m.status === "scheduled" ? <button type="button" className="btn" onClick={() => setEditing(true)}>Change</button> : null}
           <button type="button" className="btn" onClick={() => downloadIcs(m, zone)}>Add to calendar (.ics)</button>
-          <button type="button" className="btn" onClick={() => window.print()}>Print</button>
+          {exporter.allowed ? <button type="button" className="btn" onClick={() => void exporter.print(m.title)}>Print</button> : null}
           {can.organise && m.status === "scheduled" ? <button type="button" className="btn" disabled={busy} onClick={() => { if (window.confirm("Cancel this meeting? Everyone invited is told.")) act({ action: "cancel" }, "Meeting cancelled"); }}>Cancel meeting</button> : null}
         </>}
       />

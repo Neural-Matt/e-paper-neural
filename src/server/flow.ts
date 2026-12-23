@@ -64,6 +64,11 @@ async function candidates(tx: Tx, actor: Actor, trigger: Workflow["trigger"]): P
   return rows.filter(({ data }) => matches(data, trigger.when) && (!late || (isDay(String(data[late.field] ?? "").slice(0, 10)) && addDays(String(data[late.field]).slice(0, 10), late.days) < now)));
 }
 
+/** Seeing everyone's requests is a right of its own. Building workflows is not enough. */
+const seesAll = (actor: Actor) => can(actor.permissions, "requests.view_all");
+/** Who may step in on a request: whoever runs its workflow, or someone who manages workflows and sees every request. */
+const runs = (actor: Actor, run: { owner_id: string | null }) => can(actor.permissions, "workflows.manage") && (run.owner_id === actor.membershipId || seesAll(actor));
+
 export function saveWorkflow(db: Database, actor: Actor, input: z.infer<typeof workflowSchema>, preview = false) {
   requireCapability(actor, "workflows.manage");
   return withTenant(db, actor, async (tx) => {
@@ -80,6 +85,9 @@ export function saveWorkflow(db: Database, actor: Actor, input: z.infer<typeof w
     if (preview) return { matching: waiting.length, examples: waiting.slice(0, 5).map((r) => r.data) };
     const values = [input.name, input.description, JSON.stringify(input.fields), input.amountField, input.currency, JSON.stringify(input.trigger), JSON.stringify(input.steps), actor.membershipId, input.active];
     if (input.id) {
+      // Whoever saves a workflow owns it and sees its requests, so only its owner or someone who sees them all may change it.
+      const [old] = await tx.query<{ owner_id: string }>("select owner_id from workflow where id = $1", [input.id]);
+      if (old && !runs(actor, old)) throw new AppError(403, "Only this workflow's owner, or someone who can see every request, can change it.", "forbidden");
       const rows = await tx.query("update workflow set name = $3, description = $4, fields = $5::jsonb, amount_field = $6, currency = $7, trigger = $8::jsonb, steps = $9::jsonb, owner_id = $10, active = $11, version = version + 1 where id = $1 and version = $2 returning id", [input.id, input.version ?? -1, ...values]);
       if (!rows.length) throw new AppError(409, "Someone else changed this workflow. Reload to see the latest version.", "conflict");
       return { id: input.id };
@@ -92,9 +100,9 @@ export function listWorkflows(db: Database, actor: Actor) {
   return withTenant(db, actor, async (tx) => {
     const manage = can(actor.permissions, "workflows.manage");
     if (!insider(actor)) return [];
-    return tx.query(`select w.id, w.name, w.description, w.fields, w.amount_field as "amountField", w.currency, w.trigger->>'kind' as kind, w.active, w.version, m.display_name as owner,
-      case when $1 then w.trigger end as trigger, case when $1 then w.steps end as steps, case when $1 then (select count(*)::int from workflow_run r where r.workflow_id = w.id) end as runs
-      from workflow w join membership m on m.id = w.owner_id where $1 or (w.active and w.trigger->>'kind' = 'request') order by w.name`, [manage]);
+    return tx.query(`select w.id, w.name, w.description, w.fields, w.amount_field as "amountField", w.currency, w.trigger->>'kind' as kind, w.active, w.version, m.display_name as owner, $1 and (w.owner_id = $2 or $3) as "canEdit",
+      case when $1 then w.trigger end as trigger, case when $1 then w.steps end as steps, case when $1 and (w.owner_id = $2 or $3) then (select count(*)::int from workflow_run r where r.workflow_id = w.id) end as runs
+      from workflow w join membership m on m.id = w.owner_id where $1 or (w.active and w.trigger->>'kind' = 'request') order by w.name`, [manage, actor.membershipId, seesAll(actor)]);
   });
 }
 
@@ -246,7 +254,7 @@ export function handleRequest(db: Database, actor: Actor, input: z.infer<typeof 
       return begin(tx, actor.tenantId, w, cleanForm(w.fields, input.data, day), me, null);
     }
     const run = await loadRun(tx, input.id);
-    const manage = can(actor.permissions, "workflows.manage") && run.requester_id !== me;
+    const manage = runs(actor, run) && run.requester_id !== me;
     if (!(await visible(tx, actor, run, day))) throw new AppError(404, "Request not found.", "not_found");
     if (input.action === "resubmit") {
       if (run.requester_id !== me) throw new AppError(403, "Only the person who asked can change the request.", "forbidden");
@@ -295,7 +303,7 @@ export function handleRequest(db: Database, actor: Actor, input: z.infer<typeof 
 
 async function visible(tx: Tx, actor: Actor, run: Run, day: string) {
   const me = actor.membershipId;
-  if (run.requester_id === me || run.owner_id === me || can(actor.permissions, "workflows.manage")) return true;
+  if (run.requester_id === me || run.owner_id === me || seesAll(actor)) return true;
   const rows = await tx.query<Approval & { decided_by: string | null }>("select * from approval where run_id = $1", [run.id]);
   if (rows.some((a) => a.approver_id === me || a.decided_by === me || a.escalated_to === me)) return true;
   for (const a of rows) if (a.status === "pending" && (await delegates(tx, run, a.approver_id, day)).some((d) => d.to_id === me)) return true;
@@ -303,20 +311,20 @@ async function visible(tx: Tx, actor: Actor, run: Run, day: string) {
 }
 export function listRequests(db: Database, actor: Actor, only?: string) {
   return withTenant(db, actor, async (tx) => {
-    const me = actor.membershipId, day = await today(tx), all = can(actor.permissions, "workflows.manage");
-    const runs = await tx.query<Run & { requester: string | null }>(
+    const me = actor.membershipId, day = await today(tx), all = seesAll(actor);
+    const found = await tx.query<Run & { requester: string | null }>(
       `select ${runColumns}, r.created_at as "createdAt", r.finished_at as "finishedAt", m.display_name as requester from workflow_run r join workflow w on w.id = r.workflow_id left join membership m on m.id = r.requester_id
        where ($3::text is null or r.id = $3) and ($1 or $2 in (r.requester_id, w.owner_id) or exists (select 1 from approval a where a.run_id = r.id and ($2 in (a.approver_id, a.decided_by, a.escalated_to)
          or (a.status = 'pending' and exists (select 1 from delegation d where d.from_id = a.approver_id and d.to_id = $2 and d.revoked_at is null and $4 between d.starts_on and d.ends_on))))) order by r.created_at desc limit 1000`, [all, me, only ?? null, day]);
-    const approvals = await tx.query<Approval & { approver: string }>(`select a.*, m.display_name as approver, d.display_name as "decidedBy" from approval a join membership m on m.id = a.approver_id left join membership d on d.id = a.decided_by where a.run_id = any($1::text[]) order by a.round, a.step, a.created_at`, [runs.map((r) => r.id)]);
+    const approvals = await tx.query<Approval & { approver: string }>(`select a.*, m.display_name as approver, d.display_name as "decidedBy" from approval a join membership m on m.id = a.approver_id left join membership d on d.id = a.decided_by where a.run_id = any($1::text[]) order by a.round, a.step, a.created_at`, [found.map((r) => r.id)]);
     const out = [];
-    for (const r of runs) {
+    for (const r of found) {
       const rows = approvals.filter((a) => a.run_id === r.id), waiting = rows.filter((a) => a.status === "pending");
       let onBehalfOf: string | null = null, myTurn = waiting.some((a) => a.approver_id === me);
       if (!myTurn && r.requester_id !== me) for (const a of waiting) if ((await delegates(tx, r, a.approver_id, day)).some((d) => d.to_id === me)) { myTurn = true; onBehalfOf = a.approver; break; }
       // A delegate sees only what their delegation covers.
       if (!myTurn && !all && ![r.requester_id, r.owner_id].includes(me) && !rows.some((a) => [a.approver_id, (a as { decided_by?: string }).decided_by, a.escalated_to].includes(me))) continue;
-      out.push({ ...r, steps: r.steps.map((s) => ({ name: s.name, type: s.type })), approvals: rows, myTurn: myTurn && r.requester_id !== me, onBehalfOf, can: { cancel: ["open", "returned", "needs_attention"].includes(r.status) && (r.requester_id === me || all), retry: r.status === "needs_attention" && all && r.requester_id !== me, resubmit: r.status === "returned" && r.requester_id === me } });
+      out.push({ ...r, steps: r.steps.map((s) => ({ name: s.name, type: s.type })), approvals: rows, myTurn: myTurn && r.requester_id !== me, onBehalfOf, can: { cancel: ["open", "returned", "needs_attention"].includes(r.status) && (r.requester_id === me || runs(actor, r)), retry: r.status === "needs_attention" && runs(actor, r) && r.requester_id !== me, resubmit: r.status === "returned" && r.requester_id === me } });
     }
     const history = only && out.length ? await tx.query(`select e.kind, m.display_name as actor, e.detail, e.at from record_event e left join membership m on m.id = e.actor_id where e.collection = 'workflow_run' and e.record_id = $1 order by e.id`, [only]) : [];
     return { requests: out, history };

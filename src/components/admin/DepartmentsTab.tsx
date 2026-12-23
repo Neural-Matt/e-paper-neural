@@ -18,6 +18,17 @@ export function DepartmentsTab({ data, reload }: TabProps) {
   const [editing, setEditing] = useState<Editing | null>(null);
   const root = data.units.find((u) => u.type === "group");
 
+  const link = (name: string, unitId: string) => {
+    const unit = data.units.find((u) => u.id === unitId);
+    if (!unit || !window.confirm(`Move everything filed under "${name}" to ${unit.name}? People with access to ${unit.name} will see it.`)) return;
+    void run(async () => {
+      await api("/api/v1/admin/departments", "POST", { name, unitId });
+      pushToast(`"${name}" now means ${unit.name}`);
+      await reload();
+    });
+  };
+  const unlink = (id: string) => void run(async () => { await api("/api/v1/admin/departments", "DELETE", { id }); await reload(); });
+
   const remove = (unit: Unit) => {
     if (!window.confirm(`Delete ${unit.name}? This cannot be undone. It only works when it holds no other units, people or records.`)) return;
     void run(async () => {
@@ -30,6 +41,23 @@ export function DepartmentsTab({ data, reload }: TabProps) {
   return (
     <div className="space-y-5">
       <FormError message={error} />
+      {data.unmatched.length ? (
+        <section className="card card-pad space-y-3" aria-labelledby="unmatched">
+          <div>
+            <h3 id="unmatched" className="text-sm font-semibold">Names that match no department</h3>
+            <p className="text-xs text-[var(--ink-3)]">Records filed under these names are hidden from department heads. Choose the right department once, and Titan will use it from now on.</p>
+          </div>
+          {data.unmatched.map((u) => (
+            <div key={u.name} className="flex flex-wrap items-center gap-2 text-sm [overflow-wrap:anywhere]">
+              <span className="min-w-40 font-medium">{u.name} <span className="font-normal text-[var(--ink-3)]">({u.count} {u.count === 1 ? "item" : "items"})</span></span>
+              <select className="input w-auto" aria-label={`Department for ${u.name}`} disabled={busy} value="" onChange={(e) => link(u.name, e.target.value)}>
+                <option value="">Belongs to…</option>
+                {unitTree(data.units).map(({ unit, depth }) => <option key={unit.id} value={unit.id}>{indented(unit.name, depth)}</option>)}
+              </select>
+            </div>
+          ))}
+        </section>
+      ) : null}
       <TableCard
         title="Departments"
         description="Department access covers a person's own unit and everything below it."
@@ -44,6 +72,9 @@ export function DepartmentsTab({ data, reload }: TabProps) {
           <tr key={unit.id} className="border-t border-[var(--line)] row-hover">
             <th scope="row" className="px-4 py-2.5 font-medium">
               <span className="block whitespace-nowrap" style={{ paddingLeft: `${depth * 1.25}rem` }}>{unit.name}</span>
+              {data.aliases.filter((a) => a.unitId === unit.id).map((a) => (
+                <span key={a.id} className="chip mr-1 mt-1">also “{a.alias}” <button type="button" className="ml-1 underline" disabled={busy} aria-label={`Stop using ${a.alias} for ${unit.name}`} onClick={() => unlink(a.id)}>remove</button></span>
+              ))}
             </th>
             <td className={cell}>{unitTypeLabels[unit.type]}</td>
             <td className={`${cell} tabular-nums`}>{unit.members}</td>

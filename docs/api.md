@@ -165,7 +165,7 @@ Codes:
 | GET | `/api/v1/updates/report` | Combined report for one period: answers grouped by purpose, who is missing, statuses, and suggested actions. | Anyone who can read the period's updates: all with `updates.manage`, otherwise the caller's own, direct reports, or the department when work write scope is `department` | query `template`, `period` | `not_found` (nothing to show) |
 | GET | `/api/v1/updates/templates` | The default questions for a new template. | Signed-in member | none | none specific |
 | PUT | `/api/v1/updates/templates` | Create or change an update template. | `updates.manage` | `id` (to change), `name`, `cadence` (`daily`, `weekly`, `monthly`, `quarterly`, `annual`), `dueDay`, `dueTime`, `openDays`, `audience` (`everyone`, `heads`, `unit`, `people`), `unitId`, `people`, `questions` (`key`, `label`, `purpose`, `required`), `active` | `forbidden`, `invalid` (for example, "Choose a department."), `error` (unknown department), `not_found` |
-| GET | `/api/v1/workflows` | Workflows the caller can use. Everyone sees active request forms. `workflows.manage` sees full definitions. Non-insiders get an empty list. | Signed-in member | none | none specific |
+| GET | `/api/v1/workflows` | Workflows the caller can use. Everyone sees active request forms. `workflows.manage` sees full definitions, and run counts only for workflows it can change. Non-insiders get an empty list. | Signed-in member | none | none specific |
 | POST | `/api/v1/workflows` | Create or change a workflow. With `preview`, returns how many items an automatic workflow would start on now, and saves nothing. | `workflows.manage` | `workflow` (`name`, `fields`, `amountField`, `currency`, `trigger`, `steps`, `active`, and `id` and `version` when changing), `preview` (boolean) | `forbidden`, `conflict` (version changed by someone else), `invalid`, `error` (unknown role; inactive member) |
 | GET | `/api/v1/workspace` | Everything the signed-in member may see in one request: records, members, departments, tenant, and the caller's role. | Signed-in member | none | `unauthenticated`, `no_membership`, `mfa_required` |
 
@@ -307,3 +307,12 @@ The hook needs no session and no same-origin header. It takes up to 10 MB, as a 
 | --- | --- | --- | --- |
 | GET | `/api/health` | `{ok, database, scheduler}`. Scheduler is `ok`, `late` or `never run`. Returns 503 unless the scheduler ran in the last 45 minutes, or the database fails. In browser mode: `{ok, mode: "browser"}`. | Anyone |
 | GET | `/api/cron/tick` | Run background work. `Authorization: Bearer <CRON_SECRET>` (at least 16 characters). | The scheduler |
+
+## Access administration
+| Method | Path | Purpose | Needs |
+| --- | --- | --- | --- |
+| POST | `/api/v1/admin/departments` | Link a name found on records to a department: `{name, unitId}`. | `tenant.manage` |
+| DELETE | `/api/v1/admin/departments` | Stop using a linked name: `{id}`. Records already moved stay. | `tenant.manage` |
+| DELETE | `/api/v1/admin/two-step` | Reset someone's two-step verification and sign them out: `{id}`. Not for yourself, or for people who belong to another organisation too. | `members.manage` |
+
+`POST /api/v1/onboarding` with `kind: "create"` takes `requireMfa`, which is true unless sent as false.

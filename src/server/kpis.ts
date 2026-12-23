@@ -4,7 +4,7 @@ import type { Database, Tx } from "./db";
 import { lineOf, notify } from "./notify";
 import { scopeFor } from "./permissions";
 import { addDays, dateIn, isDay } from "./policy";
-import { inScope } from "./records";
+import { inScope, officialDepartment } from "./records";
 import { Actor, AppError, withTenant } from "./tenancy";
 import { measureSchema, measureTracker, openTracker, today } from "./trackers";
 
@@ -49,7 +49,7 @@ const sameMeasure = (a: Kpi["tracker_measure"], b: Kpi["tracker_measure"]) => {
 
 export function saveKpi(db: Database, actor: Actor, input: z.infer<typeof kpiSchema>) {
   return withTenant(db, actor, async (tx) => {
-    const next = { owner_id: input.ownerId, department: input.department || null };
+    const next = { owner_id: input.ownerId, department: await officialDepartment(tx, actor, input.department) };
     if (!inScope(actor, writes(actor), next)) throw new AppError(403, "You can only manage KPIs for your own department.", "forbidden");
     const people = [...new Set([input.ownerId, input.validatorId].filter((v): v is string => Boolean(v)))];
     if (people.length && (await tx.query("select 1 from membership where id = any($1::text[]) and status = 'active'", [people])).length !== people.length) throw new AppError(400, "Choose active members only.");
@@ -140,7 +140,7 @@ type Card = { id: string; version: number; name: string; subject: string; depart
 
 export function saveScorecard(db: Database, actor: Actor, input: z.infer<typeof scorecardSchema>) {
   return withTenant(db, actor, async (tx) => {
-    const target = { owner_id: null, department: input.department || null };
+    const target = { owner_id: null, department: await officialDepartment(tx, actor, input.department) };
     if (!inScope(actor, writes(actor), target)) throw new AppError(403, "You can only manage scorecards for your own department.", "forbidden");
     if (input.isHealth && writes(actor) !== "all") throw new AppError(403, "Only someone who manages all performance data can set company health.", "forbidden");
     const seen = new Set((await visibleKpis(tx, actor)).map((k) => k.id));

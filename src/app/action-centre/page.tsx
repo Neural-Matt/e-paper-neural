@@ -16,6 +16,7 @@ import { RecordTable } from "@/components/data/RecordTable";
 import { DecisionsPanel } from "@/components/experience/DecisionsPanel";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { StatusChip } from "@/components/ui/SignalBits";
+import { useExport } from "@/components/data/use-export";
 import { useToast } from "@/components/ui/Toast";
 import { ActionItem } from "@/data/types";
 import { isPastDate, daysFromNow } from "@/lib/date";
@@ -61,6 +62,7 @@ function relativeDue(date: string) {
 
 function ActionCentreContent() {
   const { pushToast } = useToast();
+  const exporter = useExport();
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -276,11 +278,11 @@ function ActionCentreContent() {
                     <MenuItem
                       icon={<Download className="h-4 w-4" />}
                       hint="Import into any calendar app"
-                      disabled={!openItems.length}
+                      disabled={!openItems.length || !exporter.allowed}
                       onClick={() => {
                         close();
                         const origin = window.location.origin;
-                        downloadText("titan-actions.ics", toIcs(openItems.map((w) => ({ uid: w.key, draft: eventDraft(w, reminders.ownerEmail(w.owner), origin) }))), "text/calendar");
+                        void exporter.run({ name: "Actions calendar", rows: openItems.length }, () => downloadText("titan-actions.ics", toIcs(openItems.map((w) => ({ uid: w.key, draft: eventDraft(w, reminders.ownerEmail(w.owner), origin) }))), "text/calendar"));
                       }}
                     >
                       Download {openItems.length} as .ics

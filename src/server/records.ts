@@ -28,6 +28,12 @@ export function inScope(actor: Actor, scope: Scope, row: { owner_id: string | nu
   return scope === "department" && row.department !== null && actor.departments.includes(row.department);
 }
 
+/** The official name for a department, whatever spelling or short name was used. */
+export async function officialDepartment(tx: Tx, actor: Actor, name: string | null | undefined) {
+  if (!name?.trim() || actor.departments.includes(name)) return name?.trim() ? name : null;
+  return (await tx.query<{ name: string | null }>("select official_department($1, $2) as name", [actor.tenantId, name]))[0].name;
+}
+
 const toStored = (r: Row): StoredRecord => ({ collection: r.collection, id: r.id, version: r.version, data: { ...r.data, id: r.id } });
 
 /** Everything the actor may read. Scope is applied in SQL so that restricted rows never leave the database. */
@@ -72,7 +78,8 @@ export async function writeRecord(tx: Tx, actor: Actor, collection: string, inpu
   const [owner] = ownerName
     ? await tx.query<{ id: string }>("select id from membership where lower(display_name) = lower($1) and status <> 'removed'", [ownerName])
     : [];
-  const next = { owner_id: owner?.id ?? null, department: text(data.department) ?? text(data.businessArea) };
+  const next = { owner_id: owner?.id ?? null, department: await officialDepartment(tx, actor, text(data.department) ?? text(data.businessArea)) };
+  if (next.department && text(data.department)) data.department = next.department;
   if (!inScope(actor, scope, next)) throw new AppError(403, "You can only save records assigned to you or your department.", "forbidden");
 
   if (collection === "decisions") {

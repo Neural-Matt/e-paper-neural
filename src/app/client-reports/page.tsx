@@ -8,6 +8,7 @@ import { BrowserOnly } from "@/components/commitments/BrowserOnly";
 import { formatDay } from "@/components/commitments/shared";
 import { PackReport } from "@/components/contracts/PackReport";
 import type { PackContent } from "@/components/contracts/shared";
+import { useExport } from "@/components/data/use-export";
 import { useLoad } from "@/components/issues/shared";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useDemoStore } from "@/state/demo-store";
@@ -16,6 +17,7 @@ interface Shared { id: string; title: string; content: PackContent; publishedAt:
 
 /** For outside clients: this page asks only for the packs shared with them. */
 function Reports() {
+  const exporter = useExport();
   const id = useSearchParams().get("id");
   const { data, error, reload } = useLoad<{ packs: Shared[] }>("/api/v1/contracts/packs");
   if (!data) return <LoadState error={error} retry={() => void reload()} />;
@@ -25,7 +27,7 @@ function Reports() {
       <div className="space-y-3">
         <div className="no-print flex flex-wrap gap-2">
           <Link href="/client-reports" className="btn btn-sm">All reports</Link>
-          <button type="button" className="btn btn-sm" onClick={() => window.print()}>Print or save as PDF</button>
+          <button type="button" className="btn btn-sm" onClick={() => void exporter.print(opened.title, { clientReport: opened.id })}>Print or save as PDF</button>
         </div>
         <PackReport title={opened.title} content={opened.content} />
       </div>

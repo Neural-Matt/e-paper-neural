@@ -51,8 +51,11 @@ Postponed by the owner on 23 December 2026: plans and licences, load testing, ou
 
 ## Known limits
 **Access and privacy**
-- Department access matches department names. Renaming a department in Administration updates its records, but a name typed differently on a record will not match.
-- People who manage workflows can see every request.
+- Department access follows department names. Spelling and old names are corrected on saving. A name Titan does not know is listed under Administration, Departments, and hidden from department heads until someone links it.
+- Super Administrators see ordinary business data. Use the IT Administrator role for people who only run accounts.
+- An IT Administrator could still invite a made-up person into an ordinary role. Super Administrators are told each time.
+- Nothing can stop a photo, a screenshot or copied text. Printing needs the export permission, is logged, and carries the person's name.
+- "See every request" is a permission of its own, given to Super Administrators and CEOs at the start. Others see their own requests and those of workflows they own.
 - Two people in one organisation cannot share a display name.
 - Uploaded files are not scanned for viruses.
 - The older AI brief and quick capture send the AI provider a summary of the records the person can see. Ask Titan sends only what matches the question.

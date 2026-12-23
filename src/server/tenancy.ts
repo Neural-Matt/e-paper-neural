@@ -32,10 +32,10 @@ export function withTenant<T>(db: Database, who: { tenantId: string; membershipI
   });
 }
 
-export async function createTenant(db: Database, input: { name: string; userId: string; displayName: string; email: string; currency?: string; timezone?: string }) {
+export async function createTenant(db: Database, input: { name: string; userId: string; displayName: string; email: string; currency?: string; timezone?: string; requireMfa?: boolean }) {
   return db.transaction(async (tx) => {
-    const [tenant] = await tx.query<{ id: string }>("insert into tenant(name, currency, timezone) values ($1, $2, $3) returning id", [
-      input.name, input.currency ?? "ZMW", input.timezone ?? "Africa/Lusaka",
+    const [tenant] = await tx.query<{ id: string }>("insert into tenant(name, currency, timezone, require_mfa) values ($1, $2, $3, $4) returning id", [
+      input.name, input.currency ?? "ZMW", input.timezone ?? "Africa/Lusaka", input.requireMfa ?? false,
     ]);
     for (const role of defaultRoles) {
       await tx.query("insert into role(tenant_id, key, name, permissions, is_system) values ($1, $2, $3, $4::jsonb, true)", [tenant.id, role.key, role.name, JSON.stringify(role.permissions)]);

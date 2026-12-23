@@ -26,6 +26,7 @@ Each cell is `read / write`.
 | Role (key) | people | work | decisions | projects | commercial | finance | performance | sources | issues |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Super Administrator (`super_admin`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
+| IT Administrator (`it_admin`) | all / none | own / own | none / none | none / none | none / none | none / none | none / none | none / none | own / own |
 | Board Member (`board_member`) | all / none | all / none | all / none | all / none | all / none | all / none | all / none | all / none | all / none |
 | Group CEO (`group_ceo`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
 | CEO (`ceo`) | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all | all / all |
@@ -44,10 +45,11 @@ Each cell is `read / write`.
 
 | Role (key) | Capabilities |
 | --- | --- |
-| Super Administrator (`super_admin`) | `members.manage`, `roles.manage`, `tenant.manage`, `audit.read`, `decisions.decide`, `data.export`, `data.import`, `ai.use`, `issues.confidential`, `announcements.publish`, `updates.manage`, `workflows.manage` |
+| Super Administrator (`super_admin`) | `members.manage`, `members.assign`, `requests.view_all`, `roles.manage`, `tenant.manage`, `audit.read`, `decisions.decide`, `data.export`, `data.import`, `ai.use`, `issues.confidential`, `announcements.publish`, `updates.manage`, `workflows.manage` |
+| IT Administrator (`it_admin`) | `members.manage`, `members.assign`, `audit.read` |
 | Board Member (`board_member`) | `ai.use` |
-| Group CEO (`group_ceo`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage`, `issues.confidential` |
-| CEO (`ceo`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage`, `issues.confidential` |
+| Group CEO (`group_ceo`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage`, `issues.confidential`, `requests.view_all` |
+| CEO (`ceo`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage`, `issues.confidential`, `requests.view_all` |
 | Managing Director (`managing_director`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage` |
 | Executive Management (`executive`) | `decisions.decide`, `data.export`, `data.import`, `ai.use`, `announcements.publish`, `updates.manage`, `workflows.manage` |
 | Head of Department (`head_of_department`) | `decisions.decide`, `ai.use` |
@@ -74,7 +76,9 @@ What each capability allows, as far as the code shows:
 | `issues.confidential` | See and handle confidential issues, unless the person is named in them. |
 | `announcements.publish` | Publish and withdraw announcements, and see acknowledgement figures. |
 | `updates.manage` | Create and change update templates, and see all updates. |
-| `workflows.manage` | Create and change workflows, see every request, and retry stuck runs. |
+| `workflows.manage` | Create workflows, and run the ones they own: see, cancel and retry their requests. |
+| `requests.view_all` | See every request. With `workflows.manage`, also change and run any workflow. |
+| `members.assign` | Give ordinary staff roles without holding that access. Not at the top of the organisation. Super Administrators are told each time. |
 
 ## Commitments
 
@@ -256,9 +260,11 @@ The code does not require a different person for signing off a month than for en
 | --- | --- |
 | Start a request | Staff |
 | Approve, reject, send back | The named approver, or their delegate. Never the requester. |
-| Cancel a request | The requester, or `workflows.manage` |
-| Retry a stopped request | `workflows.manage`, not the requester |
-| Create and change workflows; see all requests | `workflows.manage` |
+| Cancel a request | The requester, the workflow's owner, or `workflows.manage` with `requests.view_all` |
+| Retry a stopped request | The workflow's owner, or `workflows.manage` with `requests.view_all`. Never the requester |
+| Create workflows | `workflows.manage` |
+| Change a workflow | Its owner, or `workflows.manage` with `requests.view_all` |
+| See all requests | `requests.view_all` |
 | Hand over your own approvals | Any staff member, to another active staff member |
 | End a delegation early | The person who made it, or `tenant.manage` |
 | See all delegations | `tenant.manage` or `audit.read` |
@@ -338,7 +344,7 @@ You need `data.import` and the right level on the tracker. A connection runs wit
 
 `data.export` is checked by `src/app/api/v1/exports/route.ts`, which the screens call before making a file. A tracker manager may export their own tracker without it.
 
-This records who exported, and hides the buttons. It does not stop someone copying data they can already see. Printing and calendar (.ics) files are not all checked.
+This records who exported, and hides the buttons. It does not stop someone copying data they can already see. Printing needs the same permission, except for client reports shared with the reader. Printed pages carry the person's name, and printing is logged. A single item's calendar file is not checked.
 
 ## Ask Titan and AI
 

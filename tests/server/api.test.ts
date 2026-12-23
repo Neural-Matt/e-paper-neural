@@ -24,7 +24,7 @@ let onboarding: { POST: Handler }, invitations: { POST: Handler }, ai: { GET: Ha
 let alice: string, bob: string, emma: string, tenantA: string, tenantB: string;
 const signIn = (email: string, password = PASSWORD) => call(auth.POST, "POST", "/api/auth/sign-in/email", { body: { email, password } });
 const create = (organisation: string, email: string, setupCode = "test-setup-code") =>
-  call(onboarding.POST, "POST", "/api/v1/onboarding", { body: { kind: "create", setupCode, organisation, name: email.split("@")[0], email, password: PASSWORD } });
+  call(onboarding.POST, "POST", "/api/v1/onboarding", { body: { kind: "create", requireMfa: false, setupCode, organisation, name: email.split("@")[0], email, password: PASSWORD } });
 
 beforeAll(async () => {
   vi.stubEnv("TITAN_SETUP_CODE", "test-setup-code");

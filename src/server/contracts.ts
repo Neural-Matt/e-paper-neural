@@ -5,7 +5,7 @@ import { Kpi, measured, visibleKpis } from "./kpis";
 import { notify } from "./notify";
 import { scopeFor } from "./permissions";
 import { addDays, isDay } from "./policy";
-import { inScope } from "./records";
+import { inScope, officialDepartment } from "./records";
 import { Actor, AppError, withTenant } from "./tenancy";
 import { today } from "./trackers";
 
@@ -81,7 +81,7 @@ export function listContracts(db: Database, actor: Actor) {
 
 export function saveContract(db: Database, actor: Actor, input: z.infer<typeof contractSchema>) {
   return withTenant(db, actor, async (tx) => {
-    const next = { owner_id: input.ownerId, department: input.department || null };
+    const next = { owner_id: input.ownerId, department: await officialDepartment(tx, actor, input.department) };
     if (!inReach(actor, "write", next)) throw new AppError(403, "You can only manage contracts for your own department.", "forbidden");
     const old = input.id ? await load(tx, actor, input.id, true) : null;
     if (old && old.version !== input.version) throw new AppError(409, "Someone else changed this contract. Reload to see the latest version.", "conflict");

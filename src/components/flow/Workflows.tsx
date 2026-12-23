@@ -71,7 +71,7 @@ export function Workflows({ shared }: { shared: WorkspacePayload }) {
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="mr-auto text-sm font-semibold">{w.name}</h3>
               <span className={w.active ? "chip chip-good" : "chip"}>{w.active ? "On" : "Off"}</span>
-              {w.trigger && w.steps ? (
+              {w.trigger && w.steps && w.canEdit ? (
                 <>
                   <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setEditing(definitionOf(w))}>Change</button>
                   <button type="button" className="btn btn-sm" disabled={busy} onClick={() => toggle(w)}>{w.active ? "Switch off" : "Switch on"}</button>
@@ -79,7 +79,7 @@ export function Workflows({ shared }: { shared: WorkspacePayload }) {
               ) : null}
             </div>
             <p className="text-xs text-[var(--ink-3)]">
-              {w.description ? `${w.description} ` : ""}Last saved by {w.owner}. {w.runs ?? 0} started.
+              {w.description ? `${w.description} ` : ""}Last saved by {w.owner}. {w.runs === null ? "" : `${w.runs} started.`}
               {w.kind !== "request" ? ` Automatic steps run with ${w.owner}'s access.` : ""}
             </p>
             {w.trigger && w.steps ? (

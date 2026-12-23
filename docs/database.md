@@ -364,3 +364,6 @@ erDiagram
 - For confidential issues, the audit entry leaves out the title, description, people and other details, and has no actor.
 - Meeting notes, document text and file contents are deliberately not in the audit log.
 - `kpi_reading` and `contract_period` entries are filed under the KPI or contract they belong to.
+
+## Department names (0010)
+`department_alias` holds other names a department goes by. Triggers on `record`, `flag`, `update_entry`, `kpi`, `scorecard`, `contract`, `strategy_item` and `brief_schedule` replace any known spelling, short name or old name with the official one on saving.

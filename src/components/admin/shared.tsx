@@ -13,7 +13,7 @@ export interface Unit { id: string; name: string; type: UnitType; parentId: stri
 export interface Role { key: string; name: string; permissions: PermissionSet; isSystem: boolean; inUse: boolean; members: number }
 export interface Invitation { id: string; email: string; name: string; role: string; orgUnitId: string | null; expiresAt: string }
 export interface Tenant { id: string; name: string; currency: string; timezone: string; requireMfa: boolean; emailDetails: boolean }
-export interface AdminData { tenant: Tenant; members: Member[]; units: Unit[]; roles: Role[]; invitations: Invitation[] }
+export interface AdminData { unmatched: Array<{ name: string; count: number }>; aliases: Array<{ id: string; alias: string; unitId: string }>; tenant: Tenant; members: Member[]; units: Unit[]; roles: Role[]; invitations: Invitation[] }
 export interface TabProps { data: AdminData; reload: () => Promise<void> }
 
 export const unitTypeLabels: Record<UnitType, string> = {
@@ -28,6 +28,7 @@ export const resourceLabels: Record<Resource, string> = {
 
 export const capabilityLabels: Record<Capability, [string, string]> = {
   "members.manage": ["Manage members", "Invite, edit, suspend and remove people."],
+  "members.assign": ["Give ordinary roles", "Give people ordinary staff roles, even with access this person does not hold. Super Administrators are told each time."],
   "roles.manage": ["Manage roles", "Create roles and choose what each one can see and change."],
   "tenant.manage": ["Manage the organisation", "Change organisation settings and departments."],
   "audit.read": ["Read the audit log", "See who changed what and when."],
@@ -37,7 +38,8 @@ export const capabilityLabels: Record<Capability, [string, string]> = {
   "issues.confidential": ["Handle confidential reports", "Read and manage confidential concerns, except any that name them."],
   "announcements.publish": ["Publish announcements", "Send announcements to the whole organisation or a department."],
   "updates.manage": ["Manage updates", "Decide which regular reports are due, and see who has submitted."],
-  "workflows.manage": ["Manage workflows", "Build approval steps and automation, and see every request."],
+  "workflows.manage": ["Manage workflows", "Build approval steps and automation, and run the requests that use them."],
+  "requests.view_all": ["See every request", "Read all requests and approvals, not only their own."],
   "ai.use": ["Use AI", "Ask Titan and get AI-written briefs."],
 };
 
@@ -46,17 +48,6 @@ export const scopeLabels = { none: "None", own: "Their own", department: "Their 
 
 const rank = { none: 0, own: 1, department: 2, all: 3 };
 export const scopeRank = (scope: keyof typeof rank) => rank[scope];
-
-/** Mirrors the server rule that nobody may hand out more access than they hold. */
-export function grantable(mine: PermissionSet, target: PermissionSet) {
-  return (
-    target.capabilities.every((c) => mine.capabilities.includes(c)) &&
-    (Object.keys(target.resources) as Resource[]).every((r) => {
-      const wanted = target.resources[r]!;
-      return rank[wanted.read] <= rank[mine.resources[r]?.read ?? "none"] && rank[wanted.write] <= rank[mine.resources[r]?.write ?? "none"];
-    })
-  );
-}
 
 export const formatDate = (value: string) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 

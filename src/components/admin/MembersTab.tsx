@@ -3,10 +3,11 @@
 import { FormEvent, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { InviteForm } from "@/components/admin/InviteForm";
-import { EmptyRow, formatDate, grantable, indented, Member, SelectField, TableCard, TabProps, unitTree } from "@/components/admin/shared";
+import { EmptyRow, formatDate, indented, Member, SelectField, TableCard, TabProps, unitTree } from "@/components/admin/shared";
 import { Drawer } from "@/components/ui/Drawer";
 import { useToast } from "@/components/ui/Toast";
 import { useDemoStore } from "@/state/demo-store";
+import { assignable } from "@/server/permissions";
 import { api } from "@/state/shared-sync";
 
 const cell = "px-4 py-2.5 text-[var(--ink-2)]";
@@ -23,7 +24,7 @@ export function MembersTab({ data, reload }: TabProps) {
   const memberName = (id: string | null) => data.members.find((m) => m.id === id)?.name ?? "—";
   const manageable = (m: Member) => {
     const role = data.roles.find((r) => r.key === m.role);
-    return !role || grantable(mine, role.permissions);
+    return !role || assignable(mine, role.permissions);
   };
   const edited = data.members.find((m) => m.id === editing);
 
@@ -41,6 +42,14 @@ export function MembersTab({ data, reload }: TabProps) {
       await api("/api/v1/admin/members", "PATCH", { id: member.id, status });
       pushToast({ active: "Member reactivated", suspended: "Member suspended", removed: "Member removed" }[status]);
       await reload();
+    });
+  };
+
+  const resetTwoStep = (member: Member) => {
+    if (!window.confirm(`Reset two-step verification for ${member.name}? Check that it is really them who asked. They are signed out everywhere, and can then sign in with only their password until they set it up again.`)) return;
+    void run(async () => {
+      await api("/api/v1/admin/two-step", "DELETE", { id: member.id });
+      pushToast("Two-step verification reset");
     });
   };
 
@@ -80,6 +89,7 @@ export function MembersTab({ data, reload }: TabProps) {
                   <button type="button" className="btn btn-sm" aria-label={`${m.status === "active" ? "Suspend" : "Reactivate"} ${m.name}`} disabled={busy || self || !allowed} title={why} onClick={() => setStatus(m, m.status === "active" ? "suspended" : "active")}>
                     {m.status === "active" ? "Suspend" : "Reactivate"}
                   </button>
+                  <button type="button" className="btn btn-sm" aria-label={`Reset two-step verification for ${m.name}`} disabled={busy || self || !allowed || m.status !== "active"} title={why ?? "For someone who has lost their phone and backup codes"} onClick={() => resetTwoStep(m)}>Reset two-step</button>
                   <button type="button" className="btn btn-sm text-[var(--critical-ink)]" aria-label={`Remove ${m.name}`} disabled={busy || self || !allowed} title={why} onClick={() => setStatus(m, "removed")}>Remove</button>
                 </div>
                 {!self && !allowed ? <p className="mt-1 text-xs text-[var(--ink-3)]">{why}.</p> : null}
@@ -148,7 +158,7 @@ function MemberDrawer({ member, data, reload, onClose }: TabProps & { member: Me
         <Field label="Job title" autoFocus autoComplete="off" maxLength={100} value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} />
         <SelectField label="Role" disabled={self} hint={selfHint} value={role} onChange={(e) => setRole(e.target.value)}>
           {data.roles.map((r) => {
-            const allowed = r.key === member.role || (shared ? grantable(shared.member.permissions, r.permissions) : false);
+            const allowed = r.key === member.role || (shared ? assignable(shared.member.permissions, r.permissions) : false);
             return (
               <option key={r.key} value={r.key} disabled={!allowed}>{allowed ? r.name : `${r.name} (more access than yours)`}</option>
             );

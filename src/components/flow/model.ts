@@ -26,7 +26,7 @@ export interface Definition {
 }
 export interface Workflow {
   id: string; name: string; description: string; fields: TrackerField[]; amountField: string | null; currency: string; kind: Trigger["kind"];
-  active: boolean; version: number; owner: string; trigger: Trigger | null; steps: Step[] | null; runs: number | null;
+  active: boolean; version: number; owner: string; trigger: Trigger | null; steps: Step[] | null; runs: number | null; canEdit: boolean;
 }
 export type RunStatus = "open" | "approved" | "done" | "rejected" | "returned" | "cancelled" | "needs_attention";
 export interface Approval {

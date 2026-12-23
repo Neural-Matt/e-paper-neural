@@ -21,7 +21,7 @@ const entityLabel = (entity: string) =>
 const actions: Record<string, string> = { insert: "Added", update: "Changed", delete: "Deleted", restore: "Restored" };
 const fieldLabels: Record<string, string> = {
   role_key: "Role", org_unit_id: "Department", parent_id: "Sits under", manager_id: "Manager", job_title: "Job title", display_name: "Name",
-  user_id: "Sign-in account", require_mfa: "Require two-step verification", settings: "Include details in emails", expires_at: "Expires",
+  user_id: "Sign-in account", two_step_verification: "Two-step verification", require_mfa: "Require two-step verification", settings: "Include details in emails", expires_at: "Expires",
   accepted_at: "Accepted", invited_by: "Invited by", deleted_at: "Deleted", is_system: "Built in", timezone: "Time zone",
 };
 

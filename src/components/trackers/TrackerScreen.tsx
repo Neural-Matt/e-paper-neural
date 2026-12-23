@@ -64,9 +64,8 @@ export function TrackerScreen({ id, shared, startInDesign }: { id: string; share
   const openRow = (row: TrackerRow) => setOpen({ row });
   const print = () => {
     setPrinting(true);
-    window.addEventListener("afterprint", () => setPrinting(false), { once: true });
     // Gives the full table a moment to be drawn before the print dialog reads the page.
-    window.setTimeout(() => window.print(), 100);
+    window.setTimeout(() => void exporter.print(tracker.name, { trackerId: tracker.id }).then(() => setPrinting(false)), 100);
   };
   const viewProps = { tracker, rows: filtered, links, currency, onOpen: openRow };
 

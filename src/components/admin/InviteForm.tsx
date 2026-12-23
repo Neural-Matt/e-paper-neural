@@ -2,12 +2,12 @@
 
 import { FormEvent, useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
-import { grantable, indented, SelectField, TabProps, unitTree } from "@/components/admin/shared";
-import type { PermissionSet } from "@/server/permissions";
+import { indented, SelectField, TabProps, unitTree } from "@/components/admin/shared";
+import { assignable, type PermissionSet } from "@/server/permissions";
 import { api } from "@/state/shared-sync";
 
 export function InviteForm({ data, reload, mine }: TabProps & { mine: PermissionSet }) {
-  const offered = data.roles.filter((r) => grantable(mine, r.permissions));
+  const offered = data.roles.filter((r) => assignable(mine, r.permissions));
   const fallback = offered.find((r) => r.key === "employee")?.key ?? offered[0]?.key ?? "";
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");

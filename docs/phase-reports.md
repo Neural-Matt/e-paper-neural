@@ -5,9 +5,9 @@ Branch `feat/enterprise-foundation`, 18 commits ahead of the live site when this
 ## True of every phase
 - **Existing features kept:** without a database Titan still works as before, in one browser. A browser check of that version passed on 23 December (8 checks, no page errors). No user data was deleted.
 - **Files:** 301 added and 32 changed across all phases, none deleted.
-- **Database:** 9 migrations. They add tables and columns, and remove none. None has been applied to a live database.
-- **Automated tests:** 163 passed, 0 failed, 1 skipped (`network.test.ts`, which needs its own database server).
-- **Browser tests:** they ran on 23 December, before the last two access and privacy fixes. They were not repeated after them.
+- **Database:** 10 migrations. They add tables and columns, and remove none. None has been applied to a live database.
+- **Automated tests:** 173 passed, 0 failed, 1 skipped (`network.test.ts`, which needs its own database server). The counts under each phase are from before the access changes.
+- **Browser tests:** repeated later on 23 December after the access changes described at the end. All passed.
 - **Simulated in tests:** AI answers, outside systems and email providers are stand-ins. No live one has been used.
 
 ## Phase 1: Foundation
@@ -59,12 +59,20 @@ Branch `feat/enterprise-foundation`, 18 commits ahead of the live site when this
 - **Limits:** forecasts are straight-line trends from at least 6 figures.
 - **Planned:** ready-made connectors for named products.
 
+## Access changes after the reports
+- **Departments:** any spelling, and any linked short or old name, is filed under the real department. Unknown names are listed for an administrator.
+- **IT Administrator:** a new role that manages people, sees no business data and gives out ordinary roles only.
+- **Requests:** building workflows no longer shows everyone's requests.
+- **Printing:** needs the export permission, is logged, and carries the person's name.
+- **Two-step sign-in:** ticked for new organisations. An administrator can reset it for someone who lost their phone.
+- **Database:** 0010. **Tests:** 10 new automated and 11 new browser checks, all passed.
+
 ## Phase 6
 Postponed by the owner. Not started.
 
 ## Recommended next
 1. Put it on the Linode with a domain, then try real email and an outside copy of a backup.
 2. Run a small pilot.
-3. Repeat the full rehearsal in one run, and all browser tests, before the first release.
+3. Repeat the full server rehearsal in one run, with migration 0010, before the first release.
 
 The remaining work and all known limits are in [backlog.md](backlog.md).

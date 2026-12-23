@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Field, FormError, SubmitButton, useSubmit } from "@/components/account/AccountShell";
 import { CheckList } from "@/components/commitments/fields";
 import { formatDay } from "@/components/commitments/shared";
+import { useExport } from "@/components/data/use-export";
 import { Issue, TextArea, useLoad } from "@/components/issues/shared";
 import { api, WorkspacePayload } from "@/state/shared-sync";
 import { PackReport } from "./PackReport";
@@ -52,6 +53,7 @@ function Prepare({ contract, today, onDone }: { contract: Contract; today: strin
 
 export function PackPreview({ contract, pack, shared, reload, onClose }: { contract: Contract; pack: Pack; shared: WorkspacePayload; reload: () => Promise<void>; onClose: () => void }) {
   const { busy, error, run } = useSubmit();
+  const exporter = useExport();
   const names = contract.portal_members.map((id) => shared.members.find((m) => m.id === id)?.name ?? "a client user not listed to you");
   const change = (action: "publish" | "withdraw", question: string) => {
     if (window.confirm(question)) void run(async () => { await api("/api/v1/contracts/packs", "POST", { action, packId: pack.id }); await reload(); });
@@ -61,7 +63,7 @@ export function PackPreview({ contract, pack, shared, reload, onClose }: { contr
       <div className="no-print flex flex-wrap items-center gap-2">
         <button type="button" className="btn btn-sm" onClick={onClose}>Back to the contract</button>
         <span className="chip">{packState(pack)}</span>
-        <button type="button" className="btn btn-sm" onClick={() => window.print()}>Print or save as PDF</button>
+        {exporter.allowed ? <button type="button" className="btn btn-sm" onClick={() => void exporter.print(pack.title)}>Print or save as PDF</button> : null}
         {contract.can.edit && !pack.publishedAt && !pack.withdrawnAt ? (
           <button type="button" className="btn btn-sm btn-primary" disabled={busy || !names.length} onClick={() => change("publish", `Share "${pack.title}" with ${names.join(", ")}? They will see exactly what is on this page.`)}>Publish</button>
         ) : null}

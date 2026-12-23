@@ -15,7 +15,7 @@
 - "Projects on track" shows a dash, not 0%, when there are no projects.
 - More people in one office can sign in at the same moment, and guessing at one account is blocked sooner.
 
-**Database:** migrations 0001 to 0009, all new tables. None has been run on a live database yet.
+**Database:** migrations 0001 to 0010, all new tables. None has been run on a live database yet.
 
 ## 20 December 2026
 - Redesign, and a security update to the framework.

@@ -81,7 +81,7 @@ async function route(tx: Tx, policy: Policy, input: z.infer<typeof raiseSchema>,
     return { owner, escalate: await activeAmong(tx, [policy.confidentialOwnerId, ...handlers], [...out, reporter, ...(owner ? [owner] : [])]) };
   }
   const [unit] = input.department ? await tx.query<{ head: string | null }>(
-    `select coalesce(o.head_id, (select id from membership m where m.org_unit_id = o.id and m.role_key = 'head_of_department' and m.status = 'active' order by created_at limit 1)) as head from org_unit o where o.name = $1`, [input.department]) : [];
+    `select coalesce(o.head_id, (select id from membership m where m.org_unit_id = o.id and m.role_key = 'head_of_department' and m.status = 'active' order by created_at limit 1)) as head from org_unit o where o.name = official_department(o.tenant_id, $1)`, [input.department]) : [];
   const owner = await activeAmong(tx, [input.ownerId, unit?.head, policy.issueOwnerId], []);
   const line = owner ? await lineOf(tx, owner) : null;
   return { owner, escalate: await activeAmong(tx, [line?.manager, line?.head, policy.executiveId], owner ? [owner] : []) };

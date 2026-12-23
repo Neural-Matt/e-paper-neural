@@ -7,6 +7,7 @@ import { authClient } from "@/lib/auth-client";
 
 export default function SetupPage() {
   const [form, setForm] = useState({ setupCode: "", organisation: "", name: "", email: "", password: "" });
+  const [requireMfa, setRequireMfa] = useState(true);
   const [created, setCreated] = useState(false);
   const { busy, error, run } = useSubmit();
   const bind = (key: keyof typeof form) => ({ value: form[key], onChange: (e: { target: { value: string } }) => setForm((f) => ({ ...f, [key]: e.target.value })) });
@@ -14,7 +15,7 @@ export default function SetupPage() {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      await postJson("/api/v1/onboarding", { kind: "create", ...form });
+      await postJson("/api/v1/onboarding", { kind: "create", ...form, requireMfa });
       // From here the organisation exists, so a failed sign-in must not offer to create it again.
       setCreated(true);
       unwrap(await authClient.signIn.email({ email: form.email, password: form.password }));
@@ -51,6 +52,13 @@ export default function SetupPage() {
           <Field label="Your name" autoComplete="name" maxLength={100} required {...bind("name")} />
           <Field label="Email" type="email" autoComplete="email" required {...bind("email")} />
           <Field label="Password" hint="At least 12 characters." type="password" autoComplete="new-password" minLength={12} maxLength={128} required {...bind("password")} />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
+            <span>
+              Require two-step sign-in for everyone
+              <span className="block text-xs text-[var(--ink-3)]">Recommended. Each person, including you, needs an authenticator app on their phone. You can change this later in Administration.</span>
+            </span>
+          </label>
           <FormError message={error} />
           <SubmitButton busy={busy}>Create organisation</SubmitButton>
         </form>

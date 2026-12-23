@@ -19,7 +19,7 @@ const a = await person("alice"), ceo = await person("ceo"), md = await person("m
 const mail = (n) => `${n}-${stamp}@example.test`, only = process.argv[2]; let ids = {};
 const join = async (page, n, name, role) => { const inv = await call(a, "/api/v1/invitations", { email: mail(n), name, role }), token = (inv.token ?? inv.link.split("/").pop()).replace(/^.*[=#]/, ""); await call(page, "/api/v1/onboarding", { kind: "accept", token, password: PW }); await call(page, "/api/auth/sign-in/email", { email: mail(n), password: PW }).catch(async () => { await page.waitForTimeout(11000); await call(page, "/api/auth/sign-in/email", { email: mail(n), password: PW }); }); };
 await stage("setup", async () => {
-  await call(a, "/api/v1/onboarding", { kind: "create", setupCode: "local-setup-code", organisation: "Phase4 " + stamp, name: "Alice", email: mail("alice"), password: PW }); await call(a, "/api/auth/sign-in/email", { email: mail("alice"), password: PW });
+  await call(a, "/api/v1/onboarding", { kind: "create", requireMfa: false, setupCode: "local-setup-code", organisation: "Phase4 " + stamp, name: "Alice", email: mail("alice"), password: PW }); await call(a, "/api/auth/sign-in/email", { email: mail("alice"), password: PW });
   await join(ceo, "carol", "Carol", "ceo"); await join(md, "mia", "Mia", "managing_director"); await join(em, "emma", "Emma", "employee");
   const w = await get(a, "/api/v1/workspace"); ids = Object.fromEntries(w.members.map((m) => [m.name, m.id])); check("set up", Boolean(ids.Carol && ids.Mia && ids.Emma), JSON.stringify(ids));
 });

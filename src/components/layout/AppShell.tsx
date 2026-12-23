@@ -3,6 +3,7 @@
 import { ReactNode, useState } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { TopBar } from "@/components/layout/TopBar";
+import { PrintGuard } from "@/components/data/PrintGuard";
 import { useUiPreferences } from "@/state/ui-preferences";
 import { GuidedDemoOverlay } from "@/components/experience/GuidedDemoOverlay";
 import { CommandPalette } from "@/components/experience/CommandPalette";
@@ -13,7 +14,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { presentationMode } = useUiPreferences();
 
   return (
-    <div className="flex min-h-screen bg-[var(--background)]">
+    <>
+    <PrintGuard />
+    <div className="app-shell flex min-h-screen bg-[var(--background)]">
       <Sidebar collapsed={collapsed || presentationMode} setCollapsed={setCollapsed} mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onOpenMenu={() => setMobileOpen(true)} />
@@ -22,5 +25,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <GuidedDemoOverlay />
       <CommandPalette />
     </div>
+    </>
   );
 }
