@@ -34,4 +34,7 @@ Status words: **tested** (automated or browser test exists), **partial**, **plan
 3. **Phase 3:** Tracker Studio and Excel import (Scenario E), KPI library, contracts.
 4. **Phase 4:** workflows, approvals, delegation (Scenario H), meetings, strategy, knowledge.
 5. **Phase 5:** permission-aware AI over all modules (Scenario F), scheduled briefs, forecasting, connectors.
-6. **Phase 6:** plans and licences, load and security testing.
+
+**Postponed by the owner (2026-12-23):** Phase 6 (plans and licences, load and security testing).
+
+**Hosting:** a single Linode server (Ubuntu 24.04, app and database together), set up after Phases 2 to 5. Phase 1 backups and the recovery test are part of that work.

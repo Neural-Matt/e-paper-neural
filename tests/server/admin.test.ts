@@ -118,7 +118,7 @@ describe("audit screen", () => {
     await deleteRecord(db, bob, "actions", "x");
     const { entries, next } = await listAudit(db, alice, { kind: "record:actions", limit: 2 });
     expect(entries.map((e) => [e.action, e.actor, e.label])).toEqual([["delete", "bob", "Call bank"], ["update", "bob", "Call bank"]]);
-    expect(entries[1].changes).toEqual([{ field: "status", from: "Open", to: "Completed" }]);
+    expect(entries[1].changes).toEqual([{ field: "status", from: "Open", to: "Completed" }, { field: "workflow", from: "draft", to: "verified_closed" }]);
     expect((await listAudit(db, alice, { kind: "record:actions", limit: 2, before: next! })).entries.map((e) => e.action)).toEqual(["insert"]);
   });
   it("shows names instead of ids, even for a deleted department", async () => {

@@ -9,7 +9,7 @@ import { api } from "@/state/shared-sync";
 // Shapes returned by GET /api/v1/admin.
 export type UnitType = (typeof unitTypes)[number] | "group";
 export interface Member { id: string; name: string; email: string; jobTitle: string; role: string; orgUnitId: string | null; managerId: string | null; status: "active" | "suspended" }
-export interface Unit { id: string; name: string; type: UnitType; parentId: string | null; members: number }
+export interface Unit { id: string; name: string; type: UnitType; parentId: string | null; headId: string | null; members: number }
 export interface Role { key: string; name: string; permissions: PermissionSet; isSystem: boolean; inUse: boolean; members: number }
 export interface Invitation { id: string; email: string; name: string; role: string; orgUnitId: string | null; expiresAt: string }
 export interface Tenant { id: string; name: string; currency: string; timezone: string; requireMfa: boolean; emailDetails: boolean }
@@ -23,7 +23,7 @@ export const unitTypeLabels: Record<UnitType, string> = {
 
 export const resourceLabels: Record<Resource, string> = {
   people: "People", work: "Tasks and actions", decisions: "Decisions", projects: "Projects",
-  commercial: "Commercial", finance: "Finance", performance: "Performance", sources: "Data sources",
+  commercial: "Commercial", finance: "Finance", performance: "Performance", sources: "Data sources", issues: "Issues and flags",
 };
 
 export const capabilityLabels: Record<Capability, [string, string]> = {
@@ -34,6 +34,9 @@ export const capabilityLabels: Record<Capability, [string, string]> = {
   "decisions.decide": ["Make decisions", "Approve, defer or delegate decisions."],
   "data.export": ["Export data", "Download records out of Titan."],
   "data.import": ["Import data", "Bring records into Titan from files."],
+  "issues.confidential": ["Handle confidential reports", "Read and manage confidential concerns, except any that name them."],
+  "announcements.publish": ["Publish announcements", "Send announcements to the whole organisation or a department."],
+  "updates.manage": ["Manage updates", "Decide which regular reports are due, and see who has submitted."],
   "ai.use": ["Use AI", "Ask Titan and get AI-written briefs."],
 };
 

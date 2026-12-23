@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Database, Tx } from "./db";
 import { assertGrantable } from "./onboarding";
 import { can, Capability, collections, PermissionSet, scopeFor } from "./permissions";
+import { getPolicy, Policy } from "./policy";
 import { Actor, AppError, requireCapability, withTenant } from "./tenancy";
 
 const scope = z.enum(["none", "own", "department", "all"]);
@@ -10,9 +11,9 @@ const access = z.object({ read: scope, write: scope });
 const rank = { none: 0, own: 1, department: 2, all: 3 };
 export const permissionSchema = z.object({
   resources: z
-    .object({ people: access, work: access, decisions: access, projects: access, commercial: access, finance: access, performance: access, sources: access })
+    .object({ people: access, work: access, decisions: access, projects: access, commercial: access, finance: access, performance: access, sources: access, issues: access })
     .refine((r) => Object.values(r).every((a) => rank[a.write] <= rank[a.read]), "People cannot change records they are not able to see."),
-  capabilities: z.array(z.enum(["members.manage", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use"])).transform((c) => [...new Set(c)]),
+  capabilities: z.array(z.enum(["members.manage", "roles.manage", "tenant.manage", "audit.read", "decisions.decide", "data.export", "data.import", "ai.use", "issues.confidential", "announcements.publish", "updates.manage"])).transform((c) => [...new Set(c)]),
 }) satisfies z.ZodType<PermissionSet>;
 export const unitTypes = ["subsidiary", "country", "region", "branch", "business_unit", "department", "team", "cost_centre"] as const;
 
@@ -37,7 +38,7 @@ export function getAdmin(db: Database, actor: Actor) {
   return withTenant(db, actor, async (tx) => ({
     tenant: (await tx.query("select id, name, currency, timezone, require_mfa as \"requireMfa\", coalesce((settings->>'emailDetails')::boolean, false) as \"emailDetails\" from tenant"))[0],
     members: !people ? [] : await tx.query(`select id, display_name as name, email, job_title as "jobTitle", role_key as role, org_unit_id as "orgUnitId", manager_id as "managerId", status from membership where status <> 'removed' order by display_name`),
-    units: await tx.query(`select o.id, o.name, o.type, o.parent_id as "parentId", (select count(*)::int from membership m where m.org_unit_id = o.id and m.status <> 'removed') as members from org_unit o order by o.name`),
+    units: await tx.query(`select o.id, o.name, o.type, o.parent_id as "parentId", o.head_id as "headId", (select count(*)::int from membership m where m.org_unit_id = o.id and m.status <> 'removed') as members from org_unit o order by o.name`),
     roles: await tx.query(`select r.key, r.name, r.permissions, r.is_system as "isSystem",
       (exists (select 1 from membership m where m.role_key = r.key) or exists (select 1 from invitation i where i.role_key = r.key)) as "inUse", (select count(*)::int from membership m where m.role_key = r.key and m.status <> 'removed') as members from role r order by r.is_system desc, r.name`),
     invitations: !people ? [] : await tx.query(`select id, email, display_name as name, role_key as role, org_unit_id as "orgUnitId", expires_at as "expiresAt" from invitation where accepted_at is null and expires_at > now() order by created_at desc`),
@@ -92,7 +93,7 @@ export function revokeInvitation(db: Database, actor: Actor, id: string) {
   });
 }
 
-export interface UnitInput { id?: string; name: string; type: (typeof unitTypes)[number]; parentId: string }
+export interface UnitInput { id?: string; headId?: string | null; name: string; type: (typeof unitTypes)[number]; parentId: string }
 
 export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
   requireCapability(actor, "tenant.manage");
@@ -101,8 +102,9 @@ export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
     if (!(await tx.query("select 1 from org_unit where id = $1", [input.parentId])).length) throw new AppError(400, "Choose where this belongs.");
     const [taken] = await tx.query("select 1 from org_unit where lower(name) = lower($1) and id is distinct from $2", [input.name, input.id ?? null]);
     if (taken) throw new AppError(409, "Another part of the organisation already has this name.", "exists");
+    if (input.headId && !(await tx.query("select 1 from membership where id = $1 and status = 'active'", [input.headId])).length) throw new AppError(400, "Choose an active member as head.");
     if (!input.id) {
-      const [row] = await tx.query<{ id: string }>("insert into org_unit(tenant_id, name, type, parent_id) values ($1, $2, $3, $4) returning id", [actor.tenantId, input.name, input.type, input.parentId]);
+      const [row] = await tx.query<{ id: string }>("insert into org_unit(tenant_id, name, type, parent_id, head_id) values ($1, $2, $3, $4, $5) returning id", [actor.tenantId, input.name, input.type, input.parentId, input.headId ?? null]);
       return { id: row.id };
     }
     const [unit] = await tx.query<{ name: string; type: string }>("select name, type from org_unit where id = $1", [input.id]);
@@ -110,7 +112,7 @@ export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
     if (unit.type === "group") throw new AppError(400, "Change the organisation's name under Organisation settings.");
     const [loop] = await tx.query("with recursive up as (select id, parent_id from org_unit where id = $1 union select o.id, o.parent_id from org_unit o join up on o.id = up.parent_id) select 1 from up where id = $2", [input.parentId, input.id]);
     if (loop) throw new AppError(400, "A department cannot sit inside itself.");
-    await tx.query("update org_unit set name = $2, type = $3, parent_id = $4 where id = $1", [input.id, input.name, input.type, input.parentId]);
+    await tx.query("update org_unit set name = $2, type = $3, parent_id = $4, head_id = case when $5 then $6 else head_id end where id = $1", [input.id, input.name, input.type, input.parentId, input.headId !== undefined, input.headId ?? null]);
     if (unit.name !== input.name) await renameDepartment(tx, unit.name, input.name);
     return { id: input.id };
   });
@@ -123,6 +125,7 @@ async function renameDepartment(tx: Tx, from: string, to: string) {
        data = data || case when data->>'department' = $1 then jsonb_build_object('department', $2::text) else '{}'::jsonb end
                    || case when data->>'businessArea' = $1 then jsonb_build_object('businessArea', $2::text) else '{}'::jsonb end
      where department = $1`, [from, to]);
+  await tx.query("update flag set department = $2 where department = $1", [from, to]);
 }
 
 export function deleteUnit(db: Database, actor: Actor, id: string) {
@@ -210,7 +213,7 @@ export function updateTenant(db: Database, actor: Actor, change: TenantChange, a
 }
 
 interface AuditRow { id: string; at: string; action: string; entity: string; entityId: string; actor: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null }
-const noise = new Set(["updated_at", "updated_by", "created_at", "created_by", "version", "tenant_id", "owner_id"]);
+const noise = new Set(["updated_at", "updated_by", "created_at", "created_by", "version", "tenant_id", "participants"]);
 
 /** Flattens a record's data, so the log reads as field changes instead of raw rows. */
 const flat = (row: Record<string, unknown> | null) => {
@@ -218,7 +221,23 @@ const flat = (row: Record<string, unknown> | null) => {
   return { ...rest, ...((data as Record<string, unknown> | undefined) ?? {}) } as Record<string, unknown>;
 };
 
-const references = new Set(["role_key", "org_unit_id", "parent_id", "manager_id", "invited_by"]);
+export function readPolicy(db: Database, actor: Actor) {
+  requireCapability(actor, "tenant.manage");
+  return withTenant(db, actor, async (tx) => ({ policy: (await getPolicy(tx, actor.tenantId)).policy, people: await tx.query("select id, display_name as name from membership where status = 'active' order by display_name") }));
+}
+
+/** How reminders, escalations and response deadlines work. New deadlines apply to issues raised from now on. */
+export function savePolicy(db: Database, actor: Actor, policy: Policy) {
+  requireCapability(actor, "tenant.manage");
+  return withTenant(db, actor, async (tx) => {
+    const people = [...new Set([policy.executiveId, policy.issueOwnerId, policy.confidentialOwnerId].filter((v): v is string => Boolean(v)))];
+    if (people.length && (await tx.query("select 1 from membership where id = any($1::text[]) and status = 'active'", [people])).length !== people.length) throw new AppError(400, "Choose active members only.");
+    await tx.query("update tenant set settings = settings || jsonb_build_object('policy', $1::jsonb)", [JSON.stringify(policy)]);
+    return {};
+  });
+}
+
+const references = new Set(["role_key", "org_unit_id", "parent_id", "manager_id", "invited_by", "head_id", "assigned_by", "approver_id", "escalate_to", "verified_by", "reporter_id", "owner_id", "closed_by"]);
 
 /** Names for the ids and keys stored in log entries, including things that have since been deleted. */
 async function namesFor(tx: Tx, rows: AuditRow[]) {
@@ -236,18 +255,20 @@ export function listAudit(db: Database, actor: Actor, filter: { before?: number;
   requireCapability(actor, "audit.read");
   // The log holds record contents, so it follows the same read rights as the records themselves.
   const readable = collections.filter((c) => scopeFor(actor.permissions, c, "read") === "all").map((c) => `record:${c}`);
+  if (scopeFor(actor.permissions, "actions", "read") === "all") readable.push("commitment");
+  if (actor.permissions.resources.issues?.read === "all") readable.push("flag");
   const size = filter.limit ?? 50;
   return withTenant(db, actor, async (tx) => {
     const rows = await tx.query<AuditRow>(
       `select a.id::text as id, a.at, a.action, a.entity, a.entity_id as "entityId", m.display_name as actor, a.before, a.after
        from audit_log a left join membership m on m.id = a.actor_id
-       where (a.entity not like 'record:%' or a.entity = any($1::text[])) and ($2::bigint is null or a.id < $2) and ($3::text is null or a.entity = $3)
+       where ((a.entity not like 'record:%' and a.entity not in ('commitment', 'flag')) or a.entity = any($1::text[])) and ($2::bigint is null or a.id < $2) and ($3::text is null or a.entity = $3)
        order by a.id desc limit $4`, [readable, filter.before ?? null, filter.kind ?? null, size + 1]);
     const names = await namesFor(tx, rows);
     const shown = (field: string, value: unknown) => (references.has(field) && typeof value === "string" ? names.get(value) ?? value : value ?? null);
     const entries = rows.slice(0, size).map(({ before, after, ...row }) => {
       const from = flat(before), to = flat(after);
-      const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !noise.has(k) && k !== "id");
+      const fields = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => !noise.has(k) && k !== "id" && !(k === "owner_id" && row.entity.startsWith("record:")));
       const label = [to, from].map((r) => r.title ?? r.name ?? r.display_name ?? r.label ?? r.account ?? r.category).find((v) => typeof v === "string") ?? row.entityId;
       return {
         ...row, label, action: from.deleted_at == null && to.deleted_at != null ? "delete" : from.deleted_at != null && to.deleted_at === null ? "restore" : row.action,
