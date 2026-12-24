@@ -13,6 +13,7 @@ These drive real Chrome against a running copy of Titan with a throwaway databas
 
 | File | Acceptance scenarios |
 |---|---|
+| kpi-import.mjs | Departments, KPIs and past figures from Excel (needs `kpis.xlsx` beside it) |
 | access.mjs | Department names, IT Administrator, printing, two-step setup |
 | phase2.mjs | B message to commitment, D departmental reports, issues, announcements |
 | phase3.mjs | E Excel file to live dashboard, KPIs, contracts, client reports |

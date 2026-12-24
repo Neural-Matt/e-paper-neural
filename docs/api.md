@@ -207,6 +207,7 @@ Going over one of these returns 403 with code `rate_limited`.
 | GET | `/api/v1/kpis` | KPIs, with the last 800 days of figures and what you may do. | Owner, validator, or performance read scope |
 | POST | `/api/v1/kpis` | Create or change a KPI. | Performance write scope covering its owner or department |
 | POST | `/api/v1/kpis/readings` | Enter a figure: `{kpiId, date, value, note, evidence}`. | Owner, or performance write scope. Not for tracker-fed KPIs. No future dates. |
+| POST | `/api/v1/kpis/import` | Departments, KPIs and past figures from one file, in one transaction. With `preview: true`, nothing is saved. Returns counts, problems and notes by sheet and row. Sends no alerts about past figures. | `data.import` and performance write scope; departments also need `tenant.manage`. 20 a minute. |
 | PATCH | `/api/v1/kpis/readings` | Confirm a figure: `{kpiId, period}`. | The named validator, not for their own entry |
 | GET, POST, DELETE | `/api/v1/scorecards` | Scorecards: subject, 1 to 100 KPIs with weights. | See: the named person, or performance read scope. Change: performance write scope. |
 

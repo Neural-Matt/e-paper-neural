@@ -9,6 +9,7 @@ import { BrowserOnly } from "@/components/commitments/BrowserOnly";
 import { useLoad } from "@/components/issues/shared";
 import { KpiDetail } from "@/components/kpis/KpiDetail";
 import { KpiForm } from "@/components/kpis/KpiForm";
+import { KpiImport } from "@/components/kpis/KpiImport";
 import { KpiLibrary } from "@/components/kpis/KpiLibrary";
 import { Scorecards } from "@/components/kpis/Scorecards";
 import { KpiItem, mayWriteKpis } from "@/components/kpis/shared";
@@ -24,6 +25,7 @@ function Kpis({ shared }: { shared: WorkspacePayload }) {
   const cards = params.get("view") === "scorecards";
   const { data, error, reload } = useLoad<{ kpis: KpiItem[] }>("/api/v1/kpis");
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const opened = data?.kpis.find((k) => k.id === id);
 
   if (!data) return <LoadState error={error} retry={() => void reload()} />;
@@ -38,13 +40,14 @@ function Kpis({ shared }: { shared: WorkspacePayload }) {
     );
   return (
     <div className="space-y-5">
-      <PageHeader title="KPIs and scorecards" description="What is measured, the latest figures and how they add up." actions={!cards && mayWriteKpis(shared) ? <button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>New KPI</button> : null} />
+      <PageHeader title="KPIs and scorecards" description="What is measured, the latest figures and how they add up." actions={!cards && mayWriteKpis(shared) ? <div className="flex flex-wrap gap-2">{shared.member.permissions.capabilities.includes("data.import") ? <button type="button" className="btn" onClick={() => setImporting(true)}>Import from Excel</button> : null}<button type="button" className="btn btn-primary" onClick={() => setCreating(true)}>New KPI</button></div> : null} />
       <FormError message={error} />
       <nav aria-label="KPI views" className="flex flex-wrap gap-1.5">
         <Link href="/kpis" aria-current={cards ? undefined : "page"} className={cn("btn btn-sm", !cards && "btn-primary")}>KPI library</Link>
         <Link href="/kpis?view=scorecards" aria-current={cards ? "page" : undefined} className={cn("btn btn-sm", cards && "btn-primary")}>Scorecards</Link>
       </nav>
       {cards ? <Scorecards kpis={data.kpis} shared={shared} /> : <KpiLibrary kpis={data.kpis} />}
+      {importing ? <KpiImport onClose={() => setImporting(false)} onSaved={reload} /> : null}
       {creating ? <KpiForm kpi={null} shared={shared} onClose={() => setCreating(false)} onSaved={async (made) => { await reload(); setCreating(false); router.push(`/kpis?id=${encodeURIComponent(made)}`); }} /> : null}
     </div>
   );

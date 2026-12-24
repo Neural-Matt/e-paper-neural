@@ -13,7 +13,7 @@ export const kpiSchema = z.object({
   id: id.optional(), version: z.number().int().optional(), name: z.string().trim().min(1, "Name the KPI.").max(150), definition: z.string().trim().max(2000).default(""), formula: z.string().trim().max(1000).default(""), unit: z.string().trim().max(20).default(""), source: z.string().trim().max(300).default(""),
   ownerId: id.nullable().default(null), department: z.string().trim().max(200).default(""), validatorId: id.nullable().default(null), frequency: z.enum(["daily", "weekly", "monthly", "quarterly", "annual"]),
   direction: z.enum(["higher", "lower"]), target: z.number(), amber: z.number(), weight: z.number().positive().max(1000).default(1), trackerId: id.nullable().default(null), trackerMeasure: measureSchema.nullable().default(null), active: z.boolean().default(true),
-}).refine((k) => (k.direction === "higher" ? k.amber <= k.target : k.amber >= k.target), "The amber limit must be on the worse side of the target.")
+}).refine((k) => (k.direction === "higher" ? k.amber <= k.target : k.amber >= k.target), { message: "The amber limit is on the wrong side of the target. It goes below the target when higher is better, and above it when lower is better." })
   .refine((k) => !k.trackerId === !k.trackerMeasure, "Choose what to measure in the tracker.").refine((k) => !k.validatorId || k.validatorId !== k.ownerId, "The owner cannot validate their own figures.");
 
 export interface Kpi { id: string; name: string; definition: string; formula: string; unit: string; source: string; owner_id: string | null; department: string | null; validator_id: string | null; frequency: string; direction: "higher" | "lower"; target: number; amber: number; weight: number; tracker_id: string | null; tracker_measure: z.infer<typeof measureSchema> | null; active: boolean; version: number }
@@ -38,7 +38,7 @@ export function periodOf(day: string, frequency: string): string {
 export const lastFullPeriod = (day: string, frequency: string) => periodOf(addDays(periodOf(day, frequency), -1), frequency);
 
 const reads = (actor: Actor) => scopeFor(actor.permissions, "kpis", "read");
-const writes = (actor: Actor) => scopeFor(actor.permissions, "kpis", "write");
+export const writes = (actor: Actor) => scopeFor(actor.permissions, "kpis", "write");
 const canSee = (actor: Actor, k: Pick<Kpi, "owner_id" | "department" | "validator_id">) => k.owner_id === actor.membershipId || k.validator_id === actor.membershipId || inScope(actor, reads(actor), k);
 
 /** Stored JSON comes back with its keys in another order, so the parts are compared one by one. */
@@ -48,26 +48,27 @@ const sameMeasure = (a: Kpi["tracker_measure"], b: Kpi["tracker_measure"]) => {
 };
 
 export function saveKpi(db: Database, actor: Actor, input: z.infer<typeof kpiSchema>) {
-  return withTenant(db, actor, async (tx) => {
-    const next = { owner_id: input.ownerId, department: await officialDepartment(tx, actor, input.department) };
-    if (!inScope(actor, writes(actor), next)) throw new AppError(403, "You can only manage KPIs for your own department.", "forbidden");
-    const people = [...new Set([input.ownerId, input.validatorId].filter((v): v is string => Boolean(v)))];
-    if (people.length && (await tx.query("select 1 from membership where id = any($1::text[]) and status = 'active'", [people])).length !== people.length) throw new AppError(400, "Choose active members only.");
-    // A KPI publishes a figure from the tracker, so only someone who can open the tracker may connect it.
-    const [linked] = input.id ? await tx.query<Pick<Kpi, "tracker_id" | "tracker_measure">>("select tracker_id, tracker_measure from kpi where id = $1", [input.id]) : [];
-    if (input.trackerId && !(linked?.tracker_id === input.trackerId && sameMeasure(linked.tracker_measure, input.trackerMeasure))) await openTracker(tx, actor, input.trackerId, "view");
-    const values = [input.name, input.definition, input.formula, input.unit, input.source, input.ownerId, next.department, input.validatorId, input.frequency, input.direction, input.target, input.amber, input.weight, input.trackerId, input.trackerMeasure && JSON.stringify(input.trackerMeasure), input.active];
-    if (input.id) {
-      const [old] = await tx.query<Kpi>("select * from kpi where id = $1 for update", [input.id]);
-      if (!old || !canSee(actor, old)) throw new AppError(404, "KPI not found.", "not_found");
-      if (!inScope(actor, writes(actor), old)) throw new AppError(403, "You cannot change this KPI.", "forbidden");
-      if (input.version !== undefined && old.version !== input.version) throw new AppError(409, "Someone else changed this KPI. Reload to see the latest version.", "conflict");
-      await tx.query("update kpi set name = $2, definition = $3, formula = $4, unit = $5, source = $6, owner_id = $7, department = $8, validator_id = $9, frequency = $10, direction = $11, target = $12, amber = $13, weight = $14, tracker_id = $15, tracker_measure = $16::jsonb, active = $17, version = version + 1 where id = $1", [input.id, ...values]);
-      return { id: input.id };
-    }
-    const [row] = await tx.query<{ id: string }>("insert into kpi(tenant_id, created_by, name, definition, formula, unit, source, owner_id, department, validator_id, frequency, direction, target, amber, weight, tracker_id, tracker_measure, active) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18) returning id", [actor.tenantId, actor.membershipId, ...values]);
-    return { id: row.id };
-  });
+  return withTenant(db, actor, (tx) => saveKpiIn(tx, actor, input));
+}
+export async function saveKpiIn(tx: Tx, actor: Actor, input: z.infer<typeof kpiSchema>) {
+  const next = { owner_id: input.ownerId, department: await officialDepartment(tx, actor, input.department) };
+  if (!inScope(actor, writes(actor), next)) throw new AppError(403, "You can only manage KPIs for your own department.", "forbidden");
+  const people = [...new Set([input.ownerId, input.validatorId].filter((v): v is string => Boolean(v)))];
+  if (people.length && (await tx.query("select 1 from membership where id = any($1::text[]) and status = 'active'", [people])).length !== people.length) throw new AppError(400, "Choose active members only.");
+  // A KPI publishes a figure from the tracker, so only someone who can open the tracker may connect it.
+  const [linked] = input.id ? await tx.query<Pick<Kpi, "tracker_id" | "tracker_measure">>("select tracker_id, tracker_measure from kpi where id = $1", [input.id]) : [];
+  if (input.trackerId && !(linked?.tracker_id === input.trackerId && sameMeasure(linked.tracker_measure, input.trackerMeasure))) await openTracker(tx, actor, input.trackerId, "view");
+  const values = [input.name, input.definition, input.formula, input.unit, input.source, input.ownerId, next.department, input.validatorId, input.frequency, input.direction, input.target, input.amber, input.weight, input.trackerId, input.trackerMeasure && JSON.stringify(input.trackerMeasure), input.active];
+  if (input.id) {
+    const [old] = await tx.query<Kpi>("select * from kpi where id = $1 for update", [input.id]);
+    if (!old || !canSee(actor, old)) throw new AppError(404, "KPI not found.", "not_found");
+    if (!inScope(actor, writes(actor), old)) throw new AppError(403, "You cannot change this KPI.", "forbidden");
+    if (input.version !== undefined && old.version !== input.version) throw new AppError(409, "Someone else changed this KPI. Reload to see the latest version.", "conflict");
+    await tx.query("update kpi set name = $2, definition = $3, formula = $4, unit = $5, source = $6, owner_id = $7, department = $8, validator_id = $9, frequency = $10, direction = $11, target = $12, amber = $13, weight = $14, tracker_id = $15, tracker_measure = $16::jsonb, active = $17, version = version + 1 where id = $1", [input.id, ...values]);
+    return { id: input.id };
+  }
+  const [row] = await tx.query<{ id: string }>("insert into kpi(tenant_id, created_by, name, definition, formula, unit, source, owner_id, department, validator_id, frequency, direction, target, amber, weight, tracker_id, tracker_measure, active) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::jsonb, $18) returning id", [actor.tenantId, actor.membershipId, ...values]);
+  return { id: row.id };
 }
 
 export const readingSchema = z.object({ kpiId: id, date: z.string().refine(isDay, "Choose a valid date."), value: z.number(), note: z.string().trim().max(2000).default(""), evidence: z.string().trim().max(2000).default("") });
@@ -85,13 +86,13 @@ export function recordReading(db: Database, actor: Actor, input: z.infer<typeof 
 }
 
 /** Keeps the target that applied at the time. A corrected figure loses its earlier validation. */
-async function storeReading(tx: Tx, tenantId: string, k: Kpi, period: string, value: number, origin: string, by: string | null, note = "", evidence = "") {
+export async function storeReading(tx: Tx, tenantId: string, k: Kpi, period: string, value: number, origin: string, by: string | null, note = "", evidence = "", tell = true) {
   const [changed] = await tx.query(
     `insert into kpi_reading(tenant_id, kpi_id, period, value, target, amber, note, evidence, origin, entered_by) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      on conflict (tenant_id, kpi_id, period) do update set value = excluded.value, target = excluded.target, amber = excluded.amber, note = excluded.note, evidence = excluded.evidence, origin = excluded.origin, entered_by = excluded.entered_by, entered_at = now(), validated_by = null, validated_at = null
      where (kpi_reading.value, kpi_reading.note, kpi_reading.evidence, kpi_reading.target, kpi_reading.amber) is distinct from (excluded.value, excluded.note, excluded.evidence, excluded.target, excluded.amber) returning period`,
     [tenantId, k.id, period, value, k.target, k.amber, note, evidence, origin, by]);
-  if (changed && rate(value, k) === "red" && k.owner_id) {
+  if (tell && changed && rate(value, k) === "red" && k.owner_id) {
     const { manager } = await lineOf(tx, k.owner_id);
     for (const to of new Set([k.owner_id, manager])) if (to) await notify(tx, tenantId, { to, kind: "kpi_red", category: "system", title: `Below the agreed limit: ${k.name}`, body: `${value}${k.unit && ` ${k.unit}`} against a target of ${k.target}${k.unit && ` ${k.unit}`}.`, link: `/kpis?id=${k.id}`, key: `kpi:${k.id}:${period}:red`, meta: { action: "Explain the result and agree what to do." } });
   }

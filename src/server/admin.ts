@@ -133,31 +133,32 @@ export interface UnitInput { id?: string; headId?: string | null; name: string; 
 
 export function saveUnit(db: Database, actor: Actor, input: UnitInput) {
   requireCapability(actor, "tenant.manage");
-  return withTenant(db, actor, async (tx) => {
-    await lock(tx, actor);
-    if (!(await tx.query("select 1 from org_unit where id = $1", [input.parentId])).length) throw new AppError(400, "Choose where this belongs.");
-    const [taken] = await tx.query("select 1 from org_unit where lower(name) = lower($1) and id is distinct from $2", [input.name, input.id ?? null]);
-    if (taken) throw new AppError(409, "Another part of the organisation already has this name.", "exists");
-    if (input.headId && !(await tx.query("select 1 from membership where id = $1 and status = 'active'", [input.headId])).length) throw new AppError(400, "Choose an active member as head.");
-    if (!input.id) {
-      const [row] = await tx.query<{ id: string }>("insert into org_unit(tenant_id, name, type, parent_id, head_id) values ($1, $2, $3, $4, $5) returning id", [actor.tenantId, input.name, input.type, input.parentId, input.headId ?? null]);
-      await adoptName(tx, input.name);
-      return { id: row.id };
-    }
-    const [unit] = await tx.query<{ name: string; type: string }>("select name, type from org_unit where id = $1", [input.id]);
-    if (!unit) throw new AppError(404, "Not found.", "not_found");
-    if (unit.type === "group") throw new AppError(400, "Change the organisation's name under Organisation settings.");
-    const [loop] = await tx.query("with recursive up as (select id, parent_id from org_unit where id = $1 union select o.id, o.parent_id from org_unit o join up on o.id = up.parent_id) select 1 from up where id = $2", [input.parentId, input.id]);
-    if (loop) throw new AppError(400, "A department cannot sit inside itself.");
-    await tx.query("update org_unit set name = $2, type = $3, parent_id = $4, head_id = case when $5 then $6 else head_id end where id = $1", [input.id, input.name, input.type, input.parentId, input.headId !== undefined, input.headId ?? null]);
-    if (unit.name !== input.name) {
-      await renameDepartment(tx, unit.name, input.name);
-      await adoptName(tx, input.name);
-      // Files and habits keep using the old name for a while.
-      await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) select $1, plain_name($2), $3 where not exists (select 1 from org_unit where plain_name(name) = plain_name($2)) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, unit.name, input.id]);
-    }
-    return { id: input.id };
-  });
+  return withTenant(db, actor, (tx) => saveUnitIn(tx, actor, input));
+}
+export async function saveUnitIn(tx: Tx, actor: Actor, input: UnitInput) {
+  await lock(tx, actor);
+  if (!(await tx.query("select 1 from org_unit where id = $1", [input.parentId])).length) throw new AppError(400, "Choose where this belongs.");
+  const [taken] = await tx.query("select 1 from org_unit where lower(name) = lower($1) and id is distinct from $2", [input.name, input.id ?? null]);
+  if (taken) throw new AppError(409, "Another part of the organisation already has this name.", "exists");
+  if (input.headId && !(await tx.query("select 1 from membership where id = $1 and status = 'active'", [input.headId])).length) throw new AppError(400, "Choose an active member as head.");
+  if (!input.id) {
+    const [row] = await tx.query<{ id: string }>("insert into org_unit(tenant_id, name, type, parent_id, head_id) values ($1, $2, $3, $4, $5) returning id", [actor.tenantId, input.name, input.type, input.parentId, input.headId ?? null]);
+    await adoptName(tx, input.name);
+    return { id: row.id };
+  }
+  const [unit] = await tx.query<{ name: string; type: string }>("select name, type from org_unit where id = $1", [input.id]);
+  if (!unit) throw new AppError(404, "Not found.", "not_found");
+  if (unit.type === "group") throw new AppError(400, "Change the organisation's name under Organisation settings.");
+  const [loop] = await tx.query("with recursive up as (select id, parent_id from org_unit where id = $1 union select o.id, o.parent_id from org_unit o join up on o.id = up.parent_id) select 1 from up where id = $2", [input.parentId, input.id]);
+  if (loop) throw new AppError(400, "A department cannot sit inside itself.");
+  await tx.query("update org_unit set name = $2, type = $3, parent_id = $4, head_id = case when $5 then $6 else head_id end where id = $1", [input.id, input.name, input.type, input.parentId, input.headId !== undefined, input.headId ?? null]);
+  if (unit.name !== input.name) {
+    await renameDepartment(tx, unit.name, input.name);
+    await adoptName(tx, input.name);
+    // Files and habits keep using the old name for a while.
+    await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) select $1, plain_name($2), $3 where not exists (select 1 from org_unit where plain_name(name) = plain_name($2)) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, unit.name, input.id]);
+  }
+  return { id: input.id };
 }
 
 /** Access follows the department name on each record, so a rename has to carry the records with it. */
@@ -193,14 +194,15 @@ const unmatched = (tx: Tx) => tx.query<{ name: string; count: number }>(
    where x.department is not null and not exists (select 1 from org_unit o where o.name = x.department) group by x.department order by count(*) desc, x.department limit 200`);
 export function linkDepartment(db: Database, actor: Actor, input: { name: string; unitId: string }) {
   requireCapability(actor, "tenant.manage");
-  return withTenant(db, actor, async (tx) => {
-    await lock(tx, actor);
-    if (!(await tx.query("select 1 from org_unit where id = $1", [input.unitId])).length) throw new AppError(400, "Unknown department.");
-    if ((await tx.query("select 1 from org_unit where plain_name(name) = plain_name($1) and id <> $2", [input.name, input.unitId])).length) throw new AppError(409, "Another department has this name.", "exists");
-    await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) values ($1, plain_name($2), $3) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, input.name, input.unitId]);
-    await relink(tx, input.name);
-    return {};
-  });
+  return withTenant(db, actor, (tx) => linkDepartmentIn(tx, actor, input));
+}
+export async function linkDepartmentIn(tx: Tx, actor: Actor, input: { name: string; unitId: string }) {
+  await lock(tx, actor);
+  if (!(await tx.query("select 1 from org_unit where id = $1", [input.unitId])).length) throw new AppError(400, "Unknown department.");
+  if ((await tx.query("select 1 from org_unit where plain_name(name) = plain_name($1) and id <> $2", [input.name, input.unitId])).length) throw new AppError(409, "Another department has this name.", "exists");
+  await tx.query("insert into department_alias(tenant_id, alias, org_unit_id) values ($1, plain_name($2), $3) on conflict (tenant_id, alias) do update set org_unit_id = excluded.org_unit_id", [actor.tenantId, input.name, input.unitId]);
+  await relink(tx, input.name);
+  return {};
 }
 export function unlinkDepartment(db: Database, actor: Actor, id: string) {
   requireCapability(actor, "tenant.manage");

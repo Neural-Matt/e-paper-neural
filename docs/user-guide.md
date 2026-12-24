@@ -70,6 +70,8 @@ Only the organiser, approver and attendees can see a meeting.
 
 ## KPIs and scorecards
 
+**To add many at once:** open **KPIs**, press **Import from Excel** and download the template. Fill it in, choose the file, check the preview and press **Save**. Departments, KPIs and past figures go in together. Rows with a problem are left out and listed. Importing a corrected file again updates what is there and never duplicates it; blank cells leave the old value. The button needs the right to import data and to manage KPIs, and only an administrator can add departments.
+
 Open a KPI and press **Enter a figure**, then **Save figure**. The validator presses **Confirm figure**. Scorecards are on the **Scorecards** tab.
 
 ## Strategy
