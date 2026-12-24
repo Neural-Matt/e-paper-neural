@@ -40,7 +40,7 @@ Linode often blocks the usual email ports on new accounts. Resend uses the web p
 
 ### 6. Copies of the backups away from the server
 Titan backs up every 6 hours to `/var/backups/titan` and keeps 7 days. **If the server is lost, those are lost too**, so set up an outside copy:
-1. On your own computer, install `age` and run `age-keygen -o titan-backup-key.txt`. Keep that file somewhere safe, such as a password manager. Without it the copies cannot be opened.
+1. On your own computer, install `age` and run `age-keygen -pq=false -o titan-backup-key.txt` (older versions do not need `-pq=false`; the server cannot use the newer kind of key). Keep that file somewhere safe, such as a password manager. Without it the copies cannot be opened.
 2. Create a Linode Object Storage bucket and an access key.
 3. On the server: `sudo rclone config --config /etc/titan/rclone.conf` (choose S3, then Linode), then `sudo chown root:postgres /etc/titan/rclone.conf && sudo chmod 640 /etc/titan/rclone.conf`.
 4. In `/etc/titan/backup.env`, set `BACKUP_REMOTE=linode:BUCKET-NAME` and `BACKUP_PUBLIC_KEY=age1...` (the public half).
