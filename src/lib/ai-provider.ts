@@ -17,7 +17,7 @@ export interface ResolvedAiConfig {
 }
 
 const DEFAULT_BASE_URL = "https://api.deepseek.com/v1";
-const DEFAULT_MODEL = "deepseek-chat";
+const DEFAULT_MODEL = "deepseek-flash";
 
 function envConfig(): ResolvedAiConfig | null {
   const apiKey = process.env.AI_API_KEY ?? process.env.TITAN_AI_API_KEY ?? "";
@@ -47,6 +47,13 @@ export function resolveAiConfig(override?: Partial<AiConfig> | null): ResolvedAi
   return envConfig();
 }
 
+/** The provider answered, but its request or token allowance is used up for now. */
+export class AiLimitError extends Error {
+  constructor() {
+    super("The AI allowance is used up for now. Wait a minute and try again, or tomorrow if it keeps happening.");
+  }
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -60,6 +67,11 @@ export async function chatCompletion(
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
 
+  // These models think before answering, and the thinking counts towards the limit.
+  // Without extra room a short reply comes back empty.
+  const thinks = /gpt-oss/i.test(config.model);
+  const maxTokens = options.maxTokens ?? 700;
+
   const response = await fetch(`${config.baseUrl}/chat/completions`, {
     method: "POST",
     headers,
@@ -69,12 +81,15 @@ export async function chatCompletion(
     body: JSON.stringify({
       model: config.model,
       temperature: options.temperature ?? 0.2,
-      max_tokens: options.maxTokens ?? 700,
+      max_tokens: thinks ? maxTokens + 400 : maxTokens,
+      ...(thinks ? { reasoning_effort: "low" } : {}),
       stream: false,
       messages,
     }),
   });
 
+  // 413 is how Groq refuses a question larger than the whole per-minute allowance.
+  if (response.status === 429 || response.status === 413) throw new AiLimitError();
   if (!response.ok) {
     const detail = (await response.text().catch(() => "")).slice(0, 300);
     throw new Error(`Provider returned ${response.status}${detail ? `: ${detail}` : ""}`);
@@ -83,7 +98,9 @@ export async function chatCompletion(
   const payload = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const content = payload.choices?.[0]?.message?.content ?? "";
   // Reasoning models (e.g. DeepSeek-R1, Qwen) may include their chain of thought.
-  return content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const reply = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  if (!reply) throw new Error("The AI provider sent back an empty reply.");
+  return reply;
 }
 
 /** Pull the first JSON object out of a model reply (models often wrap JSON in prose or code fences). */

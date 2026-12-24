@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { CollectionKey } from "@/data/types";
-import { chatCompletion, extractJson, ResolvedAiConfig } from "@/lib/ai-provider";
+import { AiLimitError, chatCompletion, extractJson, ResolvedAiConfig } from "@/lib/ai-provider";
 import { modes } from "@/lib/ask-modes";
 import { forecast } from "@/lib/forecast";
 import { calculate, isNumeric, Row, summarise } from "@/lib/tracker";
@@ -190,8 +190,8 @@ export async function ask(db: Database, actor: Actor, input: z.infer<typeof askS
     const invented = [...new Set(figures([answer.replace(/\[\d+\]/g, ""), ...list(reply?.nextSteps)].join(" ")))].filter((n) => !given.has(n));
     if (!answer || !cited.length || cited.some((n) => !known.has(n)) || invented.length) return { ...base, limitations: [...base.limitations, "The AI answer was not used, because it did not match the records. This one was written by fixed rules."] };
     return { ...base, by: "ai", answer, assumptions: [...base.assumptions, ...list(reply?.assumptions)], nextSteps: list(reply?.nextSteps).length ? list(reply?.nextSteps) : base.nextSteps, limitations: [...base.limitations, "Worded by AI. Titan checked that its sources exist and that its figures appear in them, not that its reasoning is right."] };
-  } catch {
-    return { ...base, limitations: [...base.limitations, "The AI provider did not answer, so this was written by fixed rules."] };
+  } catch (error) {
+    return { ...base, limitations: [...base.limitations, error instanceof AiLimitError ? "The AI allowance is used up for now, so this was written by fixed rules." : "The AI provider did not answer, so this was written by fixed rules."] };
   }
 }
 /** Totals for the trackers that fit the question, worked out from the rows. */

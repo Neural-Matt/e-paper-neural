@@ -19,10 +19,10 @@ import { resetAiStatusCache, useAi } from "@/state/use-ai";
 import { useUiPreferences } from "@/state/ui-preferences";
 
 const presets: Array<{ name: string; note: string; config: AiConfig; keyHint: string }> = [
-  { name: "DeepSeek", note: "Very low cost, strong reasoning", config: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", apiKey: "" }, keyHint: "Key from platform.deepseek.com" },
+  { name: "DeepSeek", note: "Very low cost, strong reasoning", config: { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-flash", apiKey: "" }, keyHint: "Key from platform.deepseek.com" },
   { name: "Ollama", note: "Free & private, runs on this computer", config: { baseUrl: "http://localhost:11434/v1", model: "llama3.1", apiKey: "" }, keyHint: "No key needed. Run: ollama pull llama3.1" },
-  { name: "Groq", note: "Free tier, very fast open models", config: { baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", apiKey: "" }, keyHint: "Free key from console.groq.com" },
-  { name: "OpenRouter", note: "Many free open-source models", config: { baseUrl: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-chat:free", apiKey: "" }, keyHint: "Free key at openrouter.ai; any model id ending in :free works" },
+  { name: "Groq", note: "Free tier, very fast open models", config: { baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", apiKey: "" }, keyHint: "Free key from console.groq.com" },
+  { name: "OpenRouter", note: "Many free open-source models", config: { baseUrl: "https://openrouter.ai/api/v1", model: "openrouter/free", apiKey: "" }, keyHint: "Free key at openrouter.ai; any model id ending in :free works" },
   { name: "LM Studio", note: "Free desktop app, local models", config: { baseUrl: "http://localhost:1234/v1", model: "local-model", apiKey: "" }, keyHint: "No key needed. Start the local server in LM Studio" },
 ];
 
@@ -173,7 +173,7 @@ export default function SettingsPage() {
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-[var(--ink-2)]">Model</span>
-            <input className="input font-mono text-xs" placeholder="deepseek-chat" value={aiForm.model} onChange={(e) => setAiForm({ ...aiForm, model: e.target.value })} />
+            <input className="input font-mono text-xs" placeholder="deepseek-flash" value={aiForm.model} onChange={(e) => setAiForm({ ...aiForm, model: e.target.value })} />
           </label>
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-[var(--ink-2)]">API key</span>
